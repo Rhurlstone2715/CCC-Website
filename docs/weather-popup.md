@@ -1,6 +1,6 @@
 # Grand Cayman weather popup
 
-Public rentals/category and equipment pages show a dismissible native-dialog popup once per Cayman calendar day per browser. A Weather button reopens it. Auto-opening is skipped while a dialog, cart, form input or background tab is active. Admin/account flows do not auto-open weather.
+Public rentals/category and equipment pages show a small dismissible, non-modal weather card at the top right beneath the site header once per Cayman calendar day per browser. A Weather button in the same position reopens it. The card follows header height changes and scrolling without dimming the page or moving focus on automatic opening. Auto-opening is skipped while a dialog, cart, form input or background tab is active. Admin/account flows do not auto-open weather.
 
 The same-origin GET /api/weather endpoint reads MET Norway Locationforecast compact for George Town (19.2866, -81.3744), a representative Grand Cayman location. No visitor geolocation or personal information is requested. Current conditions are modelled, labelled accordingly, and show source update time. Tomorrow means the next America/Cayman calendar day; the high/low use its available hourly forecast temperatures.
 

@@ -1,8 +1,8 @@
 (()=>{
  if(document.getElementById('ccc-weather-button'))return;
  const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;};
- const button=node('button','☀ Weather','ccc-weather-button');button.id='ccc-weather-button';button.type='button';button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-controls','ccc-weather-popup');
- const popup=node('dialog',null,'ccc-weather-popup');popup.id='ccc-weather-popup';popup.setAttribute('aria-labelledby','ccc-weather-title');
+ const button=node('button','☀ Weather','ccc-weather-button');button.id='ccc-weather-button';button.type='button';button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','ccc-weather-popup');
+ const popup=node('section',null,'ccc-weather-popup');popup.id='ccc-weather-popup';popup.hidden=true;popup.setAttribute('aria-labelledby','ccc-weather-title');
  const header=node('div',null,'ccc-weather-head'),title=node('h2','Grand Cayman weather');title.id='ccc-weather-title';const close=node('button','×','ccc-weather-close');close.type='button';close.setAttribute('aria-label','Close weather');header.append(title,close);
  const body=node('div',null,'ccc-weather-body');body.setAttribute('aria-live','polite');popup.append(header,body);document.body.append(button,popup);
  let fetching=false,loaded=false;const today=()=>new Date(Date.now()-5*3600000).toISOString().slice(0,10);
@@ -16,8 +16,12 @@
  const stamp=new Date(w.updatedAt).toLocaleString('en-KY',{timeZone:'America/Cayman',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});body.append(node('p',(w.stale?'Last available forecast. ':'')+'Updated '+stamp+' · Modelled local conditions; weather may vary across the island.','ccc-weather-note'));
  const credit=node('a','Forecast: MET Norway · CC BY 4.0');credit.href='https://www.met.no/en/free-meteorological-data/Licensing-and-crediting';credit.target='_blank';credit.rel='noopener';body.append(credit);loaded=true;
  }catch{body.replaceChildren(node('p','Weather is temporarily unavailable. Please try again shortly.'));const retry=node('button','Try again');retry.type='button';retry.addEventListener('click',load);body.append(retry);}finally{fetching=false;}}
- function open(){if(document.querySelector('dialog[open]'))return;popup.showModal();remember();close.focus();if(!loaded)load();}
- button.addEventListener('click',()=>{loaded=false;open();});close.addEventListener('click',()=>popup.close());popup.addEventListener('close',()=>{remember();button.focus();});popup.addEventListener('click',e=>{if(e.target!==popup)return;const r=popup.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)popup.close();});
+ function position(){const h=document.querySelector('.site-header,.seo-header');const top=Math.max(8,(h?.getBoundingClientRect().bottom||0)+8);document.documentElement.style.setProperty('--ccc-weather-top',Math.min(top,Math.max(8,innerHeight-160))+'px');}
+ let frame;function schedulePosition(){cancelAnimationFrame(frame);frame=requestAnimationFrame(position);}position();addEventListener('resize',schedulePosition);addEventListener('scroll',schedulePosition,{passive:true});const siteHeader=document.querySelector('.site-header,.seo-header');if(siteHeader&&typeof ResizeObserver!=='undefined')new ResizeObserver(schedulePosition).observe(siteHeader);
+ function open(manual=false){if(document.querySelector('dialog[open]'))return;position();popup.hidden=false;button.hidden=true;button.setAttribute('aria-expanded','true');remember();if(manual)close.focus();if(!loaded)load();}
+ function dismiss(){const restore=popup.contains(document.activeElement);popup.hidden=true;button.hidden=false;button.setAttribute('aria-expanded','false');remember();if(restore)button.focus();}
+ button.addEventListener('click',()=>{loaded=false;open(true);});close.addEventListener('click',dismiss);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!popup.hidden&&!document.querySelector('dialog[open]'))dismiss();});
  let seen=false;try{seen=localStorage.getItem('ccc-weather-seen')===today();}catch{seen=true;}
  if(!seen)setTimeout(()=>{if(!document.hidden&&!document.querySelector('dialog[open],#cartDrawer.open')&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||''))open();},1800);
 })();
