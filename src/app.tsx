@@ -1,3 +1,4 @@
+import{weather}from'./weather.js';
 import{rentalAssistant,adminAssistant}from'./routes/rental-assistant.js';
 import{compress}from'hono/compress';
 import{seo,rentalsSeoHtml}from'./seo.js';
@@ -105,6 +106,7 @@ app.get("/index.html", c => c.redirect(`/rentals${new URL(c.req.url).search}`, 3
 app.get("/rentals.html", c => c.redirect(`/rentals${new URL(c.req.url).search}`, 301));
 app.get("/rentals", async c=>c.html(await rentalsSeoHtml(c.req.query("category"))));
 app.route("/",seo);
+app.route("/api/weather",weather);
 app.route("/api/assistant",rentalAssistant);
 app.route("/admin/assistant",adminAssistant);
 
