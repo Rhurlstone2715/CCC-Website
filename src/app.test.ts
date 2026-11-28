@@ -165,6 +165,38 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     globalThis.fetch = realFetch;
   });
 
+  test('assistant uses fresh rates, rejects unsafe requests and never creates bookings',async()=>{
+    const ask=(message:string,extra={})=>req('/api/assistant/message',{method:'POST',json:{message,...extra},ip:'assistant-test'});
+    let r=await ask('cement mixer');assert.equal(r.status,200);let data=await r.json();assert.ok(data.cards.length);const id=data.cards[0].id;
+    await prisma.product.update({where:{id},data:{rates:{daily:47}}});
+    data=await(await ask('rates',{productId:id})).json();assert.equal(data.cards[0].rates[0].amount,47);
+    assert.equal(await prisma.booking.count(),0);assert.equal(await prisma.accountEmail.count(),0);
+    data=await(await ask('delivery for 75 ICF braces to 7 Mile Beach')).json();assert.equal(data.intent,'delivery');assert.match(data.texts.join(' '),/200.00/);assert.match(data.texts.join(' '),/regardless of quantity/);
+    data=await(await ask('which crane for 10000 lbs at 50 feet high radius 30')).json();assert.equal(data.intent,'lift-planning');assert.match(data.links[0].url,/chatLoadLb=10000/);assert.ok(!data.cards);
+    data=await(await ask('CCC-12345')).json();assert.equal(data.private,true);assert.match(data.texts.join(' '),/sign in/i);
+    assert.equal((await req('/api/assistant/availability',{method:'POST',json:{productId:id,date:'2026-02-31',time:'09:30',term:'daily',qty:1}})).status,400);
+    assert.equal((await req('/api/assistant/message',{method:'POST',json:{message:'hello'},origin:'https://evil.example'})).status,403);
+    assert.equal((await req('/admin/assistant')).status,302);
+    await prisma.assistantMetric.deleteMany();
+    await req('/api/assistant/event',{method:'POST',json:{event:'opened',email:'do-not-store@example.test'}});
+    const rows=await prisma.assistantMetric.findMany();assert.equal(rows.length,1);assert.equal(rows[0].key,'action:opened');assert.ok(!JSON.stringify(rows).includes('do-not-store'));
+  });
+
+  test('assistant date checks respect stock and private booking lookups respect ownership',async()=>{
+    const cookie=await signup();const user=await prisma.user.findUniqueOrThrow({where:{email:'kim@example.com'}});
+    const b=await prisma.booking.create({data:{customerName:user.name,customerEmail:user.email,requestText:'Braces',termsText:'Terms',signature:user.name,initials:'KE',agreedToTerms:true,paymentAck:true,userId:user.id,status:'APPROVED',startDate:new Date('2030-01-10'),startTime:'09:00',items:[{id:'plumwall',name:'ICF braces',term:'daily',qty:250,periods:7,rate:1,amount:250,operator:false}]}});
+    const check=(qty:number)=>req('/api/assistant/availability',{json:{productId:'plumwall',date:'2027-01-10',time:'09:00',term:'daily',qty,periods:7}});
+    assert.equal((await check(50)).status,200);
+    const invalid=await req('/api/assistant/availability',{json:{productId:'plumwall',date:'2030-01-10',time:'09:00',term:'daily',qty:100,periods:7}});
+    assert.equal(invalid.status,400); // checks are limited to two years ahead
+    await prisma.booking.update({where:{id:b.id},data:{startDate:new Date('2027-01-10')}});
+    const conflict=await(await check(100)).json();assert.match(conflict.texts.join(' '),/Already booked/);assert.match(conflict.texts.join(' '),/next available/);assert.ok(!JSON.stringify(conflict).includes('kim@example.com'));
+    assert.equal(await prisma.booking.count(),1);
+    const own=await(await req('/api/assistant/message',{cookie,json:{message:'CCC-'+b.id}})).json();assert.match(own.texts.join(' '),/approved/);assert.match(own.links[0].url,new RegExp('booking-'+b.id));
+    const other=await signup('outsider@example.test');const denied=await(await req('/api/assistant/message',{cookie:other,json:{message:'CCC-'+b.id}})).json();assert.match(denied.texts.join(' '),/could not find/);assert.ok(!JSON.stringify(denied).includes('approved'));
+    const admin=await makeAdmin();const page=await req('/admin/assistant',{cookie:admin});assert.equal(page.status,200);assert.match(await page.text(),/Rental assistant insights/);
+  });
+
   test('public SEO pages render catalog links, metadata and local business data before JavaScript',async()=>{
     const {load}=await import('cheerio');const response=await req('/rentals');assert.equal(response.status,200);const $=load(await response.text());assert.equal($('link[rel=canonical]').attr('href'),'https://www.caymancrane.com/rentals');assert.match($('title').text(),/Grand Cayman/);assert.ok($('#categoryGrid a').length>5);assert.equal($('h1').length,1);assert.ok($('#categoryNavLinks a').length>5);
     const graph=JSON.parse($('script[type="application/ld+json"]').text())['@graph'];const business=graph.find((v:{'@type':string})=>v['@type']==='LocalBusiness');assert.equal(business.telephone,'+13459160816');assert.equal(business.address.addressCountry,'KY');assert.equal(business.areaServed.name,'Grand Cayman, Cayman Islands');assert.equal(business.aggregateRating,undefined);

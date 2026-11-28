@@ -3,7 +3,7 @@ import type { SessionUser } from "../auth.js";
 import { prisma } from "../db.js";
 import { Layout } from "./layout.js";
 
-export type AdminSection = "bookings" | "calendar" | "customers" | "catalog";
+export type AdminSection = "bookings" | "calendar" | "customers" | "catalog" | "assistant";
 
 export const pendingCount = () => prisma.booking.count({ where: { status: "PENDING" } });
 

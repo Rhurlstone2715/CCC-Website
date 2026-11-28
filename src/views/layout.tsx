@@ -90,7 +90,7 @@ type LayoutProps = {
   area: "account" | "admin";
   user?: SessionUser | null;
   pendingCount?: number;
-  active?: "bookings" | "calendar" | "customers" | "catalog";
+  active?: "bookings" | "calendar" | "customers" | "catalog" | "assistant";
   children: Child;
 };
 
@@ -111,6 +111,7 @@ export const Layout: FC<LayoutProps> = ({ title, area, user, pendingCount, activ
         {area==='admin'?<><link rel="manifest" href="/admin.webmanifest" /><meta name="apple-mobile-web-app-capable" content="yes" /><meta name="apple-mobile-web-app-title" content="CCC Admin" /><script src="/admin-push.js" defer></script></>:null}
         <link rel="stylesheet" href="/portal.css" />
         <script src="/portal.js" defer></script>
+        {area==='account'?<><link rel="stylesheet" href="/rental-assistant.css"/><script src="/rental-assistant.js" defer></script></>:null}
       </head>
       <body class={`area-${area}`}>
         <a class="skip-link" href="#main">
@@ -152,6 +153,7 @@ export const Layout: FC<LayoutProps> = ({ title, area, user, pendingCount, activ
                   <a href="/admin/catalog" aria-current={active === "catalog" ? "page" : undefined}>
                     Catalog
                   </a>
+                  <a href="/admin/assistant" aria-current={active === "assistant" ? "page" : undefined}>Assistant</a>
                   <a href="/rentals">View site</a>
                 </>
               ) : (

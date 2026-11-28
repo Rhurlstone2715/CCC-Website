@@ -4,7 +4,7 @@ import { COMPANY_EMAIL } from "../email.js";
 import { Layout, PHONE_DISPLAY, PHONE_LINK } from "./layout.js";
 
 // Update this date whenever the notice changes.
-const LAST_UPDATED = "20 October 2026";
+const LAST_UPDATED = "28 November 2026";
 
 export const PrivacyPage: FC<{ user: SessionUser | null }> = ({ user }) => (
   <Layout title="Privacy notice" area="account" user={user}>
@@ -44,6 +44,9 @@ export const PrivacyPage: FC<{ user: SessionUser | null }> = ({ user }) => (
           </li>
           <li>
             <b>Rewards.</b> The amounts paid on bookings you made while logged in, and the points and tier they add up to.
+          </li>
+          <li>
+            <b>Rental assistant.</b> Questions are sent to our own server to provide equipment and policy help. The conversation stays in the current page and is not retained as a chat transcript. We keep aggregate daily counts of topics, equipment enquiries and contact/booking button clicks, without customer IDs, names, email addresses or IP addresses in those counters. Booking and rewards answers require your own verified login. WhatsApp handoff opens a draft for you to review and send.
           </li>
           <li>
             <b>Technical information.</b> A cookie that keeps you logged in, and your IP address, which we use briefly to block repeated failed

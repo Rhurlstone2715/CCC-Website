@@ -484,3 +484,10 @@ model InvoiceCounter {
  id Int @id
  lastNumber Int
 }
+
+model AssistantMetric {
+  day String
+  key String
+  count Int @default(1)
+  @@id([day,key])
+}

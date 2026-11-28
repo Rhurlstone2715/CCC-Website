@@ -1,7 +1,9 @@
 (()=>{
  const form=document.getElementById('craneSelectorForm');if(!form)return;
+ const chatParams=new URLSearchParams(location.search);for(const[key,name,maximum]of[['chatLoadLb','loadLb',1000000],['chatHeightFt','liftHeightFt',500],['chatRadiusFt','radiusFt',125]]){const value=Number(chatParams.get(key));if(value>0&&value<=maximum)form.elements[name].value=String(value);}
  let revision=0;
  const radius=form.elements.radiusFt,slider=document.getElementById('liftRadiusSlider');
+ slider.value=radius.value;
  slider.addEventListener('input',()=>{radius.value=slider.value;});
  radius.addEventListener('input',()=>{slider.value=radius.value;});
  form.addEventListener('input',()=>{revision++;results.replaceChildren();status.textContent='Details changed — calculate again for an updated recommendation.';});
