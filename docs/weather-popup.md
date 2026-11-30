@@ -11,3 +11,5 @@ https://www.met.no/en/free-meteorological-data/Licensing-and-crediting
 https://api.met.no/doc/TermsOfService
 
 The only browser storage is ccc-weather-seen (Cayman date), used to avoid repeated popups. No additional secrets, workers or subscription are required.
+
+Displayed temperatures (current and forecast) are Fahrenheit; wind speeds are miles per hour. Provider values remain Celsius and km/h internally and are converted for display.
