@@ -914,14 +914,16 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
 
   test("admin PDF viewers keep a booking back link and protect estimates, receipts and archives",async()=>{
     const customer=await signup(),admin=await makeAdmin();
-    await req('/api/bookings',{cookie:customer,json:booking});let b=await prisma.booking.findFirstOrThrow();
+    await req('/api/bookings',{cookie:customer,json:{...booking,details:{rentalCollection:'pickup',items:[{id:'diesel-mixer-9-cu-ft',term:'daily',qty:1,price:0}]}}});let b=await prisma.booking.findFirstOrThrow();
     b=await prisma.booking.update({where:{id:b.id},data:{status:'PAID',amountPaidCents:10000,paidAt:new Date()}});await prisma.$transaction(tx=>queuePaidReceipt(tx,b));
     const e=await prisma.estimate.findUniqueOrThrow({where:{bookingId:b.id}});
     await prisma.estimateArchive.create({data:{number:e.number,bookingId:b.id,snapshot:e.snapshot as any,totalCents:e.totalCents,pdf:e.pdf,emailRecipient:e.emailRecipient,originalCreatedAt:e.createdAt}});
-    for(const kind of ['estimate','receipt',`estimate-${e.number}`]){
+    await queueFinalInvoice(b.id,b.updatedAt.toISOString());const invoice=await prisma.finalInvoice.findFirstOrThrow({where:{bookingId:b.id}});
+    for(const kind of ['estimate','receipt',`invoice-${invoice.id}`,`estimate-${e.number}`]){
       const path=`/admin/bookings/${b.id}/documents/${kind}`;
       for(const suffix of ['', '/pdf']){assert.equal((await req(path+suffix)).status,302);assert.equal((await req(path+suffix,{cookie:customer})).status,302);}
-      const page=await req(path,{cookie:admin});assert.equal(page.status,200);const html=await page.text();assert.match(html,/Back to booking/);assert.ok(html.includes(`href="/admin/bookings/${b.id}"`));assert.match(html,/admin-document-viewer.js/);assert.doesNotMatch(html,/<iframe|<embed/);
+      const page=await req(path,{cookie:admin});assert.equal(page.status,200);const html=await page.text();assert.match(html,/Back to booking/);assert.ok(html.includes(`href="/admin/bookings/${b.id}"`));assert.match(html,/admin-document-viewer.js/);assert.doesNotMatch(html,/<iframe|<embed/);assert.match(html,/document-download.js/);assert.match(html,/Save \/ Share PDF/);assert.ok(html.includes(path+'/pdf?download=1'));assert.doesNotMatch(html,/target="_blank"/);
+      const saved=await req(path+'/pdf?download=1',{cookie:admin});assert.equal(saved.status,200);assert.match(saved.headers.get('content-disposition')||'',/attachment; filename="Cayman-Crane-.+\.pdf"/);
       const pdf=await req(path+'/pdf',{cookie:admin});assert.equal(pdf.status,200);assert.equal(pdf.headers.get('content-type'),'application/pdf');assert.match(pdf.headers.get('cache-control')||'',/private, no-store/);assert.ok((await PDFDocument.load(await pdf.arrayBuffer())).getPageCount());
     }
     assert.equal((await req(`/admin/bookings/${b.id}/documents/estimate-999999`,{cookie:admin})).status,404);

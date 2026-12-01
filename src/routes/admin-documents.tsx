@@ -36,13 +36,15 @@ async function documentFor(bookingId:number,kind:string){
 }
 adminDocuments.get('/:id{[0-9]+}/documents/:kind/pdf',async c=>{
  const document=await documentFor(Number(c.req.param('id')),c.req.param('kind'));if(!document)return c.notFound();
+ c.header('Content-Disposition', (c.req.query('download')==='1'?'attachment':'inline')+'; filename="Cayman-Crane-'+document.title.replace(/[^a-zA-Z0-9-]+/g,'-').replace(/-$/,'')+'.pdf"');
  c.header('Content-Type','application/pdf');c.header('Cache-Control','private, no-store');c.header('X-Content-Type-Options','nosniff');
  return c.body(new Uint8Array(await watermarkPdf(document.pdf,document.mark)));
 });
 adminDocuments.get('/:id{[0-9]+}/documents/:kind',async c=>{
  const id=Number(c.req.param('id')),kind=c.req.param('kind'),document=await documentFor(id,kind);if(!document)return c.notFound();
- return c.html(<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/><meta name="apple-mobile-web-app-capable" content="yes"/><meta name="theme-color" content="#17181a"/><title>{document.title} — Cayman Crane Admin</title><link rel="icon" href="/assets/ccc-icon-192.png"/><link rel="stylesheet" href="/admin-document-viewer.css"/><script type="module" src="/admin-document-viewer.js"></script></head><body>
-  <header class="document-toolbar"><a class="document-back" href={`/admin/bookings/${id}`}>← Back to booking</a><div><h1>{document.title}</h1><small>{bookingRef(id)}</small></div><a class="document-download" href={document.download} target="_blank" rel="noopener" download>Download PDF</a></header>
+ return c.html(<html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/><meta name="apple-mobile-web-app-capable" content="yes"/><meta name="theme-color" content="#17181a"/><title>{document.title} — Cayman Crane Admin</title><link rel="icon" href="/assets/ccc-icon-192.png"/><link rel="stylesheet" href="/admin-document-viewer.css"/><script src="/document-download.js" defer></script><script type="module" src="/admin-document-viewer.js"></script></head><body>
+  <header class="document-toolbar"><a class="document-back" href={`/admin/bookings/${id}`}>← Back to booking</a><div><h1>{document.title}</h1><small>{bookingRef(id)}</small></div><a class="document-download" id="documentDownload" href={c.req.path+'/pdf?download=1'} download data-filename={'Cayman-Crane-'+document.title.replace(/[^a-zA-Z0-9-]+/g,'-').replace(/-$/,'')+'.pdf'}>Save / Share PDF</a></header>
+  <p id="downloadStatus" class="download-status" role="status">On iPhone, use Save / Share PDF, then Save to Files. The Back to booking button stays here.</p>
   <main id="documentPages" aria-label={document.title} data-pdf-url={`/admin/bookings/${id}/documents/${kind}/pdf`}><p id="documentStatus" role="status">Loading document…</p></main><noscript><p>Enable JavaScript to preview this PDF. You can still use Back to booking or Download PDF above.</p></noscript>
  </body></html>);
 });
