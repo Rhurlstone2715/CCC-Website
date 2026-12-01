@@ -492,3 +492,16 @@ model AssistantMetric {
   count Int @default(1)
   @@id([day,key])
 }
+
+model TrafficMetric {
+ day String
+ key String
+ count Int @default(1)
+ @@id([day,key])
+}
+model TrafficSeen {
+ day String
+ kind String
+ hash String
+ @@id([day,kind,hash])
+}

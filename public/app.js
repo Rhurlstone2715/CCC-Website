@@ -116,7 +116,7 @@ function catalogSearchText(p){return `${p.name} ${p.category} ${p.spec} ${p.desc
 function categoryUrl(id){return id==='All'?'/rentals#catalog':`/rentals?category=${encodeURIComponent(id)}#catalog`}
 function chooseCatalogCategory(id,{historyEntry=true,scroll=true}={}){
  activeCategory=id==='All'||catalogCategories.includes(id)?id:'All';activeSubcategory='All';query='';$('#searchInput').value='';
- if(historyEntry)history.pushState({category:activeCategory},'',categoryUrl(activeCategory));renderFilters();renderProducts();
+ if(historyEntry){history.pushState({category:activeCategory},'',categoryUrl(activeCategory));dispatchEvent(new Event('ccc:page-view'));}renderFilters();renderProducts();
  if(scroll){$('#catalogTitle').setAttribute('tabindex','-1');$('#catalogTitle').focus({preventScroll:true});$('#catalog').scrollIntoView({behavior:'smooth',block:'start'})}
 }
 function renderFilters(){

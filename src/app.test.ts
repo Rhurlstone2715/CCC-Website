@@ -151,7 +151,7 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
 
   beforeEach(async () => {
     signupPhone=100;
-    await prisma.$executeRawUnsafe('TRUNCATE "CompanyLogo", "AccountEmail", "Booking", "Session", "PasswordReset", "EmailVerification", "User", "Company", "Product", "RiggingOption", "Upload" RESTART IDENTITY CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE "TrafficSeen", "TrafficMetric", "CompanyLogo", "AccountEmail", "Booking", "Session", "PasswordReset", "EmailVerification", "User", "Company", "Product", "RiggingOption", "Upload" RESTART IDENTITY CASCADE');
     await ensureCatalogSeeded();
     await prisma.invoiceCounter.updateMany({data:{lastNumber:6906}});
     globalThis.fetch = realFetch;
@@ -163,6 +163,40 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
 
   after(() => {
     globalThis.fetch = realFetch;
+  });
+
+
+  const trafficEvent=(extra={})=>({event:'page',page:'/rentals',visitor:'visitor-000000000000000000000',session:'session-000000000000000000000',id:randomUUID(),source:'google',screen:'mobile',...extra});
+  test('report tracking deduplicates page delivery and daily visitors while counting separate visits and contact actions',async()=>{
+    const event=trafficEvent(),post=(json:unknown)=>req('/api/traffic',{json});
+    assert.deepEqual((await Promise.all([post(event),post(event)])).map(r=>r.status),[204,204]);
+    await post(trafficEvent({page:'/rentals?category=cranes'}));
+    await post(trafficEvent({session:'session-222222222222222222222'}));
+    for(const event of['phone','whatsapp','email'])await post(trafficEvent({event,email:'not-retained@example.test'}));
+    await post(trafficEvent({event:'equipment',product:'rt890e'}));
+    const rows=await prisma.trafficMetric.findMany(),values=new Map(rows.map(r=>[r.key,r.count]));
+    assert.equal(values.get('views'),3);assert.equal(values.get('visitors'),1);assert.equal(values.get('visits'),2);assert.equal(values.get('action:phone'),1);assert.equal(values.get('equipment:rt890e'),1);
+    assert.ok(!JSON.stringify(rows).includes('not-retained'));const seen=await prisma.trafficSeen.findMany();assert.ok(seen.every(r=>/^[a-f0-9]{64}$/.test(r.hash)));assert.ok(!JSON.stringify(seen).includes(event.visitor));
+  });
+  test('reports are admin-only, filter Cayman dates and export correct daily CSV totals',async()=>{
+    await req('/api/traffic',{json:trafficEvent()});await req('/api/traffic',{json:trafficEvent({event:'phone'})});
+    const customer=await signup(),admin=await makeAdmin();assert.equal((await req('/admin/reports')).status,302);assert.equal((await req('/admin/reports?format=csv',{cookie:customer})).status,302);
+    const{trafficDay}=await import('./traffic.js');const day=trafficDay();
+    const path='/admin/reports?from='+day+'&to='+day;
+    const report=await req(path,{cookie:admin});assert.equal(report.status,200);assert.match(report.headers.get('cache-control')||'',/no-store/);const html=await report.text();assert.match(html,/Report Center/);assert.match(html,/not connected calls/);
+    const csv=await req(path+'&format=csv',{cookie:admin});assert.match(csv.headers.get('content-disposition')||'',/attachment/);const lines=(await csv.text()).trim().split(/\r?\n/);assert.equal(lines.length,2);assert.equal(lines[1].split(',')[5],'1');
+    assert.equal((await req('/admin/reports?from=2026-02-30&to='+day,{cookie:admin})).status,400);
+  });
+  test('traffic excludes admins and known bots, rejects sensitive paths and keeps website booking counts server-side',async()=>{
+    const admin=await makeAdmin();await req('/api/traffic',{cookie:admin,json:trafficEvent()});
+    await app.request('/api/traffic',{method:'POST',headers:{'content-type':'application/json','user-agent':'Googlebot'},body:JSON.stringify(trafficEvent())});
+    await app.request('/api/traffic',{method:'POST',headers:{'content-type':'application/json','DNT':'1'},body:JSON.stringify(trafficEvent())});
+    assert.equal(await prisma.trafficMetric.count(),0);
+    assert.equal((await req('/api/traffic',{json:trafficEvent({page:'/admin/customers'})})).status,400);
+    assert.equal((await req('/api/traffic',{json:trafficEvent(),origin:'https://untrusted.example'})).status,403);
+    const customer=await signup();await req('/api/bookings',{cookie:customer,json:booking});
+    assert.equal((await prisma.trafficMetric.findFirstOrThrow({where:{key:'booking:web'}})).count,1);
+    await req('/api/bookings',{cookie:customer,json:{}});assert.equal((await prisma.trafficMetric.findFirstOrThrow({where:{key:'booking:web'}})).count,1);
   });
 
   test('assistant uses fresh rates, rejects unsafe requests and never creates bookings',async()=>{

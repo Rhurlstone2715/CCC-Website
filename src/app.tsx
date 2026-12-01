@@ -1,3 +1,5 @@
+import{trafficApi,reports}from'./routes/reports.js';
+import{recordWebBooking}from'./traffic.js';
 import{weather}from'./weather.js';
 import{rentalAssistant,adminAssistant}from'./routes/rental-assistant.js';
 import{compress}from'hono/compress';
@@ -106,6 +108,8 @@ app.get("/index.html", c => c.redirect(`/rentals${new URL(c.req.url).search}`, 3
 app.get("/rentals.html", c => c.redirect(`/rentals${new URL(c.req.url).search}`, 301));
 app.get("/rentals", async c=>c.html(await rentalsSeoHtml(c.req.query("category"))));
 app.route("/",seo);
+app.route("/api/traffic",trafficApi);
+app.route("/admin/reports",reports);
 app.route("/api/weather",weather);
 app.route("/api/assistant",rentalAssistant);
 app.route("/admin/assistant",adminAssistant);
@@ -238,6 +242,7 @@ app.post("/api/bookings", bodyLimit({ maxSize: 256 * 1024, onError: c => c.json(
   if(outcome instanceof AvailabilityError)return c.json(outcome.result,outcome.status);
   if("phoneConflict" in outcome)return c.json({error:"This phone number is already registered. Use your existing account."},409);
   const {booking,estimate}=outcome;
+  if(user.role!=='ADMIN')await recordWebBooking();
   void deliverAdminPushNotifications();
   const ref = bookingRef(booking.id);
   const estimateInfo = { estimateNumber: estimate.number, estimateUrl: `/account/bookings/${booking.id}/estimate.pdf` };

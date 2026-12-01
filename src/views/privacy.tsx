@@ -4,7 +4,7 @@ import { COMPANY_EMAIL } from "../email.js";
 import { Layout, PHONE_DISPLAY, PHONE_LINK } from "./layout.js";
 
 // Update this date whenever the notice changes.
-const LAST_UPDATED = "28 November 2026";
+const LAST_UPDATED = "1 December 2026";
 
 export const PrivacyPage: FC<{ user: SessionUser | null }> = ({ user }) => (
   <Layout title="Privacy notice" area="account" user={user}>
@@ -49,6 +49,8 @@ export const PrivacyPage: FC<{ user: SessionUser | null }> = ({ user }) => (
             <b>Rental assistant.</b> Questions are sent to our own server to provide equipment and policy help. The conversation stays in the current page and is not retained as a chat transcript. We keep aggregate daily counts of topics, equipment enquiries and contact/booking button clicks, without customer IDs, names, email addresses or IP addresses in those counters. Booking and rewards answers require your own verified login. WhatsApp handoff opens a draft for you to review and send.
           </li>
           <li>
+            <b>Website reports.</b> We count page views, visits and phone, WhatsApp, email and checkout button clicks. A random browser identifier rotates daily; browser-tab visits expire after 30 minutes of inactivity. Only daily hashes are kept to avoid duplicate counts, without names, email addresses, full referrer URLs or stored IP addresses. Hashes older than 35 days are periodically removed; aggregate counts are retained. We respect supported Do Not Track and Global Privacy Control browser settings. Contact clicks do not tell us whether you completed a call or message.
+          </li><li>
             <b>Technical information.</b> A cookie that keeps you logged in, and your IP address, which we use briefly to block repeated failed
             log-ins and spam. Our hosting provider also keeps short-term logs of requests to the site, which include IP addresses.
           </li>
