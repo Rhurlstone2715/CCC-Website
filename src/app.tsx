@@ -37,6 +37,7 @@ import { googleCalendar } from "./routes/google-calendar.js";
 import { adminCalendar } from "./routes/admin-calendar.js";
 import { adminCatalog } from "./routes/admin-catalog.js";
 import { PrivacyPage } from "./views/privacy.js";
+import { notFoundHtml, wantsJson } from "./views/not-found.js";
 
 const publicDir = fileURLToPath(new URL("../public", import.meta.url));
 export const app = new Hono<AppEnv>();
@@ -259,7 +260,12 @@ app.post("/api/bookings", bodyLimit({ maxSize: 256 * 1024, onError: c => c.json(
 
 app.use("/*", serveStatic({ root: publicDir }));
 
-app.notFound(c => {c.header("X-Robots-Tag","noindex");return c.text("Not found", 404);});
+// Pages get the branded hook 404; API clients keep getting JSON.
+app.notFound(c => {
+  c.header("X-Robots-Tag", "noindex");
+  if (wantsJson(c.req.path, c.req.header("accept"))) return c.json({ error: "Not found" }, 404);
+  return c.html(notFoundHtml(), 404);
+});
 app.onError((error, c) => {
   console.error(error);
   return c.req.path.startsWith("/api/") ? c.json({ error: "Something went wrong." }, 500) : c.text("Something went wrong.", 500);

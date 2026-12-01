@@ -1,0 +1,52 @@
+/* Public 404 page (the dangling CCC hook). Loaded after styles.css and
+   rentals-nav.css; everything here is scoped to .nf-* so it cannot restyle
+   the rest of the site. Brand tokens come from styles.css :root. */
+
+.nf{position:relative;overflow:hidden}
+.nf h1{margin:0;font-size:clamp(2.6rem,6.2vw,5.4rem);line-height:.92;letter-spacing:-.065em;text-transform:uppercase;font-weight:900}
+.nf h1 em{font-style:normal;color:#df1f25}
+.nf .eyebrow{display:flex;align-items:center;gap:10px}
+.nf-code{display:inline-block;padding:3px 8px;border:1px solid currentColor;border-radius:3px;font-variant-numeric:tabular-nums;letter-spacing:.12em}
+.nf-lede{margin:22px 0 0;max-width:520px;font-size:1.08rem;line-height:1.55}
+.nf-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.nf-actions .button{text-decoration:none}
+.nf-links{display:flex;flex-wrap:wrap;gap:8px 22px;margin:22px 0 0;padding:0;list-style:none;font-size:.9rem;font-weight:800}
+.nf-links a{display:inline-flex;align-items:center;gap:6px;min-height:44px;text-decoration:none}
+.nf-links a span{transition:transform .2s ease}
+.nf-links a:hover span{transform:translateX(3px)}
+.nf a:focus-visible{outline:2px solid var(--red2);outline-offset:3px}
+.nf svg{display:block;width:100%;height:auto}
+
+/* Lifted out of reach (dark ink, swinging hook) */
+.nf-1{background:#121315;color:#fff}
+.nf-1::before{content:"";position:absolute;inset:0;background:radial-gradient(70% 90% at 78% 30%,rgba(163,7,11,.28),transparent 62%),linear-gradient(180deg,rgba(255,255,255,.03),transparent 40%);pointer-events:none}
+.nf-1 .wrap{position:relative;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);align-items:center;gap:40px;min-height:640px;padding:40px 0 0}
+.nf-1 .eyebrow{color:#f4c3c5}
+.nf-1 .nf-lede{color:#c9cacd}
+.nf-1 .nf-links a{color:#fff}
+.nf-1 .nf-links a span{color:#df1f25}
+.nf-1 .button.ghost{border-color:rgba(255,255,255,.5);color:#fff;background:rgba(255,255,255,.04)}
+.nf-1 .button.ghost:hover{background:rgba(255,255,255,.1)}
+.nf-1-art{align-self:stretch;display:flex;align-items:flex-end;margin-right:calc((100vw - min(1180px,calc(100vw - 40px))) / -2)}
+.nf-1-art svg{max-height:640px}
+.nf-1 .copy{padding-bottom:40px}
+.nf-swing{transform-box:view-box;transform-origin:262px 96px}
+
+/* Motion (only when the visitor has not asked for less) */
+@media (prefers-reduced-motion:no-preference){
+  .nf-swing{animation:nf-swing 5.5s ease-in-out infinite}
+}
+@keyframes nf-swing{0%,100%{transform:rotate(3.2deg)}50%{transform:rotate(-3.2deg)}}
+
+/* Responsive */
+@media (max-width:900px){
+  .nf-1 .wrap{grid-template-columns:1fr;gap:28px;min-height:0;padding-top:44px}
+  .nf-1 .copy{padding-bottom:0}
+  .nf-1-art{order:2;margin:0 -20px;justify-content:center}
+  .nf-1-art svg{max-height:420px}
+}
+@media (max-width:560px){
+  .nf h1{font-size:2.6rem}
+  .nf-lede{font-size:1rem}
+  .nf-actions .button{flex:1 1 100%}
+}

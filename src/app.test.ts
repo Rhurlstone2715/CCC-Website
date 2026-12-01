@@ -37,6 +37,37 @@ const TEST_DB = process.env.TEST_DATABASE_URL;
 
 after(() => prisma.$disconnect());
 
+// No database needed: unknown routes fall through to app.notFound.
+describe("not found page", () => {
+  test("unknown public pages get the hook 404 page", async () => {
+    const res = await app.request("/this-page-does-not-exist", { headers: { accept: "text/html,application/xhtml+xml,*/*;q=0.8" } });
+    assert.equal(res.status, 404);
+    assert.match(res.headers.get("content-type")!, /text\/html/);
+    assert.match(res.headers.get("x-robots-tag")!, /noindex/);
+    const html = await res.text();
+    assert.match(html, /Page not found/);
+    assert.match(html, /lifted out of reach/);
+    assert.match(html, /<meta name="robots" content="noindex">/);
+    assert.match(html, /href="\/404\.css"/);
+    assert.ok(!html.includes("404-preview"));
+    assert.equal((await app.request("/no-accept-header")).status, 404);
+  });
+  test("unknown API routes and JSON requests stay JSON", async () => {
+    for (const [path, headers] of [["/api/this-does-not-exist", {}], ["/api/this-does-not-exist", { accept: "text/html" }], ["/somewhere-else", { accept: "application/json" }]] as const) {
+      const res = await app.request(path, { headers });
+      assert.equal(res.status, 404);
+      assert.match(res.headers.get("content-type")!, /application\/json/);
+      assert.match(res.headers.get("x-robots-tag")!, /noindex/);
+      assert.deepEqual(await res.json(), { error: "Not found" });
+    }
+  });
+  test("trailing slash on an unknown page still redirects", async () => {
+    const res = await app.request("/this-page-does-not-exist/");
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get("location"), "/this-page-does-not-exist");
+  });
+});
+
 describe("rewards tiers", () => {
   test("thresholds match the advertised tiers", () => {
     assert.deepEqual(
@@ -241,7 +272,7 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
   test('sitemap and robots expose only public visible catalog pages and private areas are noindex',async()=>{
     const {load}=await import('cheerio');await prisma.product.update({where:{id:'rt890e'},data:{hidden:true}});const response=await req('/sitemap.xml');assert.match(response.headers.get('content-type')!,/xml/);const text=await response.text(),$=load(text,{xmlMode:true}),urls=$('loc').map((_,el)=>$(el).text()).get();assert.ok(urls.includes('https://www.caymancrane.com/rentals'));assert.ok(urls.includes('https://www.caymancrane.com/rentals?category=boom-trucks'));assert.ok(!urls.some(v=>v.includes('/equipment/rt890e')||/account|admin|api|previews/.test(v)));assert.equal(urls.length,new Set(urls).size);assert.equal((await req('/equipment/rt890e')).status,404);
     const robots=await(await req('/robots.txt')).text();assert.match(robots,/Sitemap: https:\/\/www.caymancrane.com\/sitemap.xml/);assert.match(robots,/Disallow: \/account/);assert.match(robots,/Allow: \//);const account=await req('/account');assert.match(account.headers.get('x-robots-tag')!,/noindex/);
-    const missing=await req('/equipment/does-not-exist');assert.equal(missing.status,404);assert.match(missing.headers.get('x-robots-tag')!,/noindex/);
+    const missing=await req('/equipment/does-not-exist');assert.equal(missing.status,404);assert.match(missing.headers.get('x-robots-tag')!,/noindex/);assert.match(missing.headers.get('content-type')!,/text\/html/);assert.match(await missing.text(),/lifted out of reach/);
     await prisma.product.update({where:{id:'rt635c'},data:{name:'<script>alert(1)</script> Crane'}});const safe=await(await req('/equipment/rt635c')).text();assert.ok(!safe.includes('<script>alert(1)</script>'));assert.ok(safe.includes('&lt;script&gt;'));
   });
 
