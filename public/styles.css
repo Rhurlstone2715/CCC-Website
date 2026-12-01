@@ -79,8 +79,8 @@
 .foot-bottom a.foot-by:hover,.foot-bottom a.foot-by:focus-visible{color:#fff;text-decoration:none}
 .gr-mark{--gr-h:13.5px;position:relative;display:block;flex:none;width:calc(var(--gr-h) * 1.552);height:var(--gr-h)}
 .gr-mark::before,.gr-mark::after{content:'';position:absolute;inset:0;transition:opacity .25s ease}
-.gr-mark::before{background:currentColor;-webkit-mask:url('assets/gr-mark.webp') center / contain no-repeat;mask:url('assets/gr-mark.webp') center / contain no-repeat}
-.gr-mark::after{background:url('assets/gr-color.webp') center / contain no-repeat;opacity:0}
+.gr-mark::before{background:currentColor;-webkit-mask:url('/assets/gr-mark.webp') center / contain no-repeat;mask:url('/assets/gr-mark.webp') center / contain no-repeat}
+.gr-mark::after{background:url('/assets/gr-color.webp') center / contain no-repeat;opacity:0}
 .foot-by:hover .gr-mark::before,.foot-by:focus-visible .gr-mark::before{opacity:0}
 .foot-by:hover .gr-mark::after,.foot-by:focus-visible .gr-mark::after{opacity:1}
 @media(max-width:980px){.foot-bottom{grid-template-columns:1fr;justify-items:center;text-align:center;gap:16px}.foot-copy{justify-self:center}.foot-by{order:3}}
