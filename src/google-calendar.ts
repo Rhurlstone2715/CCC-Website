@@ -58,7 +58,7 @@ function serviceTime(value: string | null): string {
 }
 const readableDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 export function bookingGoogleEvent(b: Booking, baseUrl: string) {
-  if (["CANCELLED", "DECLINED"].includes(b.status)) return null;
+  if (["QUOTED", "CANCELLED", "DECLINED"].includes(b.status)) return null;
   const start = b.scheduleStart ?? b.startDate;
   if (!start) return null; // No invented dates for bookings awaiting scheduling.
   const last = b.scheduleStart ? (b.scheduleEnd ?? start) : start;

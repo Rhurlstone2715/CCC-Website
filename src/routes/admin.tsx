@@ -9,7 +9,7 @@ import { phoneProblem } from "../phone.js";
 import {sessionLabel} from '../booking-sessions.js';
 import {queuePaidReceipt,deliverReceiptEmails,syncIssuedInvoicePayment} from '../receipts.js';
 import { assertAvailability, AvailabilityError, lockInventory } from "../availability.js";
-import { estimateMetadata } from "../estimates.js";
+import { estimateMetadata, deliverEstimateEmails } from "../estimates.js";
 import { PaymentProofSection, paymentProofMetadata } from "../payment-proofs.js";
 import { Hono, type Context } from "hono";
 import type { FC } from "hono/jsx";
@@ -34,6 +34,10 @@ const NOTICES: Record<string, { tone: "success" | "error" | "info"; text: string
   "enroute-failed": {tone:"error",text:"The email did not send. Retry the saved notification below."},
   "enroute-invalid": {tone:"error",text:"Choose different crew members for each role and enter a valid ETA window (1–240 minutes) when no area default exists."},
   "enroute-unconfigured": {tone:"error",text:"Customer email delivery is not configured."},
+  "estimate-details-required": {tone:"error",text:"Edit this estimate and add the requested date, whole-hour time and delivery details before accepting it as a booking."},
+  "estimate-created-silent": {tone:"success",text:"Estimate and prospective customer saved without email. Review the PDF, then use Send saved estimate when ready."},
+  "estimate-sent": {tone:"success",text:"Estimate email delivery requested. The send status is shown beside the saved PDF."},
+  "estimate-created": {tone:"success",text:"Formal estimate saved and customer email queued. This estimate does not reserve equipment or earn rewards until accepted and paid."},
   "invoice-queued": {tone:"success",text:"Invoice saved. Email delivery is queued; see the invoice history below for its send status."},
   "invoice-stale": {tone:"error",text:"This booking has changed. Review the latest details before sending the invoice."},
   "invoice-unpriced": {tone:"error",text:"Confirm every price and delivery charge before issuing a invoice."},
@@ -98,7 +102,7 @@ admin.get("/", c => c.redirect("/admin/bookings"));
 
 // ---------- Bookings ----------
 
-const STATUSES: BookingStatus[] = ["PENDING", "APPROVED", "PAID", "DECLINED", "CANCELLED"];
+const STATUSES: BookingStatus[] = ["QUOTED", "PENDING", "APPROVED", "PAID", "DECLINED", "CANCELLED"];
 
 admin.get("/bookings", async c => {
   const user = (await currentUser(c))!;
@@ -124,7 +128,7 @@ admin.get("/bookings", async c => {
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <div class="page-head">
         <p class="eyebrow">Admin</p>
-        <h1>Bookings</h1><a class="button primary" href="/admin/bookings/new">Add customer booking</a>
+        <h1>Bookings &amp; estimates</h1><a class="button secondary" href="/admin/bookings/new?estimate=1">Create &amp; send estimate</a><a class="button primary" href="/admin/bookings/new">Add customer booking</a>
       </div>
       <nav class="tabs" aria-label="Filter bookings by status">
         {STATUSES.map(s => (
@@ -396,6 +400,7 @@ const BookingActions: FC<{ booking: Booking }> = ({ booking }) => {
   const action = (name: string) => `/admin/bookings/${booking.id}/${name}`;
   const emails = customerEmailsEnabled();
   switch (booking.status) {
+    case "QUOTED":
     case "PENDING":
       return (
         <>
@@ -407,7 +412,7 @@ const BookingActions: FC<{ booking: Booking }> = ({ booking }) => {
           <div class="actions-row">
             <form method="post" action={action("approve")}>
               <button class="button primary" type="submit">
-                {emails ? "Approve and email confirmation" : "Approve"}
+                {booking.status==='QUOTED'?"Accept estimate & approve booking":emails ? "Approve and email confirmation" : "Approve"}
               </button>
             </form>
             <form method="post" action={action("decline")} data-confirm="Decline this booking?">
@@ -624,7 +629,7 @@ admin.get("/bookings/:id{[0-9]+}", async c => {
             ) : null}
           </section>
           {booking.status==='PAID'&&booking.paymentReceipts.length?<p><a class="button secondary" href={`/admin/bookings/${booking.id}/documents/receipt`}>View paid receipt PDF</a></p>:null}
-          {booking.estimate ? <section class="card"><h2>Customer estimate #{booking.estimate.number}</h2><p>{booking.estimate.totalCents === null ? "Total awaits manual pricing confirmation." : `Estimated total including delivery: ${money(booking.estimate.totalCents)}`}</p><a class="button secondary small" href={`/admin/bookings/${booking.id}/documents/estimate`}>View estimate PDF</a><p class="hint">{booking.estimate.emailSuppressed ? "Saved without emailing the customer. No estimate email is queued." : booking.estimate.emailSentAt ? `Emailed ${caymanDate(booking.estimate.emailSentAt)}.` : "Email copy queued. The PDF is available to download now."}</p></section> : null}
+          {booking.estimate ? <section class="card"><h2>Customer estimate #{booking.estimate.number}</h2><p>{booking.estimate.totalCents === null ? "Total awaits manual pricing confirmation." : `Estimated total including delivery: ${money(booking.estimate.totalCents)}`}</p><a class="button secondary small" href={`/admin/bookings/${booking.id}/documents/estimate`}>View estimate PDF</a>{booking.status==='QUOTED'&&!booking.estimate.emailSentAt?<form method="post" action={`/admin/bookings/${booking.id}/send-estimate`}><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/><button type="submit" class="button primary small">Send saved estimate</button></form>:null}<p class="hint">{booking.estimate.emailSuppressed ? "Saved without emailing the customer. No estimate email is queued." : booking.estimate.emailSentAt ? `Emailed ${caymanDate(booking.estimate.emailSentAt)}.` : "Email copy queued. The PDF is available to download now."}</p></section> : null}
           <section class="card" id="payment-proofs">
             <h2>Proof of payment</h2>
             <PaymentProofSection bookingId={booking.id} proofs={booking.paymentProofs} />
@@ -689,10 +694,16 @@ admin.post("/bookings/:id{[0-9]+}/:action", async c => {
   },{timeout:30000,maxWait:15000});
 
   try { switch (action) {
+    case "send-estimate": {
+      if(booking.status!=='QUOTED'||body.version!==booking.updatedAt.toISOString())return back('bad-transition');
+      const number=await prisma.$transaction(async tx=>{await lockInventory(tx);const fresh=await tx.booking.findUniqueOrThrow({where:{id}});if(fresh.status!=='QUOTED'||body.version!==fresh.updatedAt.toISOString())return null;const estimate=await tx.estimate.findUnique({where:{bookingId:id},select:{number:true}});if(!estimate)return null;await tx.estimate.updateMany({where:{number:estimate.number,emailSentAt:null},data:{emailSuppressed:false,nextEmailAttemptAt:new Date()}});return estimate.number;});
+      if(number===null)return back('bad-transition');await deliverEstimateEmails(number);return back('estimate-sent');
+    }
     case "final-invoice": {const notice=await queueFinalInvoice(id,text(body.version));if(notice==='invoice-queued')void deliverFinalInvoiceEmails();return back(notice);}
     case "en-route": return back(await notifyEnRoute(id,{key:text(body.dispatchKey),operator:text(body.operator),rigger:text(body.rigger),min:text(body.etaMin),max:text(body.etaMax)}));
     case "approve": {
-      if (booking.status !== "PENDING") return back("bad-transition");
+      if (!["QUOTED","PENDING"].includes(booking.status)) return back("bad-transition");
+      if(booking.status==='QUOTED'&&(!booking.startDate||!booking.startTime||(booking.rentalCollection!=='pickup'&&(!booking.siteAddress||!booking.area))))return back("estimate-details-required");
       const approved = await update({ status: "APPROVED", approvedAt: new Date() });
       if (!customerEmailsEnabled()) return back("approved-manual");
       if (await sendContract(approved)) {
@@ -708,11 +719,11 @@ admin.post("/bookings/:id{[0-9]+}/:action", async c => {
       return back("contract-sent");
     }
     case "decline":
-      if (booking.status !== "PENDING") return back("bad-transition");
+      if (!["QUOTED","PENDING"].includes(booking.status)) return back("bad-transition");
       await update({ status: "DECLINED" });
       return back("declined");
     case "cancel":
-      if (!["PENDING", "APPROVED"].includes(booking.status)) return back("bad-transition");
+      if (!["QUOTED", "PENDING", "APPROVED"].includes(booking.status)) return back("bad-transition");
       await update({ status: "CANCELLED" });
       return back("cancelled");
     case "paid": {
@@ -793,6 +804,7 @@ admin.get("/customers", async c => {
     prisma.user.findMany({ where: {AND:[where,{OR:[{emailVerifiedAt:{not:null}},{role:"ADMIN"}]}]}, orderBy: { createdAt: "desc" }, take: 200, include: { _count: { select: { bookings: true } } } }),
     prisma.user.count({ where: { marketingOptIn: true, emailVerifiedAt: {not:null} } }),
   ]);
+  const prospects=await prisma.booking.findMany({where:{status:'QUOTED',userId:null,adminEditedAt:{not:null},...(q?{OR:[{customerName:{contains:q,mode:'insensitive' as const}},{customerEmail:{contains:q,mode:'insensitive' as const}},{company:{contains:q,mode:'insensitive' as const}}]}:{})},distinct:['customerEmail'],orderBy:{createdAt:'desc'},take:100,select:{id:true,customerName:true,customerEmail:true,company:true}});
   const notice = noticeFrom(c);
 
   const customerRewards = new Map(await Promise.all(customers.map(async u => [u.id, await rewardsForUser(u.id)] as const)));
@@ -804,8 +816,9 @@ admin.get("/customers", async c => {
       {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
       <div class="page-head">
         <p class="eyebrow">Admin</p>
-        <h1>Customers</h1>
+        <h1>Customers</h1><a class="button primary" href="/admin/bookings/new?estimate=1">Add prospect &amp; create estimate</a>
       </div>
+      {prospects.length?<section class="card"><h2>Prospective customers — no login created</h2><p>Saved estimate contacts can register later using the same email. Paid rentals count after email verification; sending an estimate does not subscribe a prospect to marketing.</p><ul>{prospects.map(p=><li><a href={`/admin/bookings/${p.id}`}>{p.customerName}</a> · {p.customerEmail}{p.company?' · '+p.company:''}</li>)}</ul></section>:null}
       <form class="search-form" method="get" action="/admin/customers" role="search">
         <input type="search" name="q" value={q} placeholder="Name, email, company or phone" aria-label="Search customers" />
         <button class="button secondary" type="submit">

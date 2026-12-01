@@ -24,6 +24,7 @@ export function memberSinceDate(date: Date): string {
 }
 
 export const STATUS_LABELS: Record<BookingStatus, { customer: string; admin: string }> = {
+  QUOTED: {customer: "Estimate only", admin: "Estimates"},
   PENDING: { customer: "Waiting for review", admin: "Pending" },
   APPROVED: { customer: "Approved", admin: "Approved" },
   PAID: { customer: "Paid", admin: "Paid" },

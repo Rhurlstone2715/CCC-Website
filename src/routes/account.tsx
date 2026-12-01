@@ -1,3 +1,4 @@
+import{claimGuestBookings}from'../guest-booking-claims.js';
 import {memberSinceDate} from "../views/layout.js";
 import { phoneProblem, phoneConflict } from "../phone.js";
 import { rewardsBrand, type RewardsBrand } from "../company-logos.js";
@@ -85,6 +86,7 @@ export async function attemptLogin(c: Context<AppEnv>, emailInput: string, passw
   }
   // Only wrong guesses should count toward the limit.
   loginByEmail.reset(email);
+  if(user.role==='CUSTOMER'&&user.emailVerifiedAt)await prisma.$transaction(tx=>claimGuestBookings(tx,user.id),{timeout:15000});
   await startSession(c, user.id);
   return { user };
 }

@@ -560,6 +560,86 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     assert.equal((await req('/admin/bookings/1/edit',{cookie:customer,form:{customerName:'Wrong'}})).status,302);
     assert.equal(await prisma.booking.count(),0);
   });
+
+  const quoteForm=(email='prospect@example.test')=>({estimateOnly:'yes',customerName:'New Prospect',customerEmail:email,phone:'3455550888',company:'',billingAddress:'Billing Road',startDate:'2034-07-01',startTime:'08:00',rentalCollection:'pickup',items:JSON.stringify([{id:'diesel-mixer-9-cu-ft',term:'daily',qty:1,periods:1}]),discountChoice:'earned'});
+
+  test('admin formal estimates save prospects without accounts, use existing PDFs and can be undated',async()=>{
+    const admin=await makeAdmin(),sent=captureEmails();
+    const res=await req('/admin/bookings/new',{cookie:admin,form:{...quoteForm(),startDate:''}});
+    assert.equal(res.status,302);assert.match(res.headers.get('location')!,/estimate-created/);
+    const b=await prisma.booking.findFirstOrThrow({include:{estimate:true}});
+    assert.equal(b.status,'QUOTED');assert.equal(b.userId,null);assert.equal(b.startDate,null);
+    assert.equal(await prisma.user.count({where:{role:'CUSTOMER'}}),0);assert.equal(b.agreedToTerms,false);
+    assert.equal((b.estimate!.snapshot as any).estimateOnly,true);assert.match((b.estimate!.snapshot as any).requestedStart,/confirmed/);
+    const email=sent.find(x=>x.subject.includes('estimate #'));assert.ok(email);assert.match(email.text,/not reserved/);assert.match(email.text,/register.*same email/);
+    assert.ok(b.estimate!.pdf.length>1000);
+    const form=await(await req('/admin/bookings/new?estimate=1',{cookie:admin})).text();assert.match(form,/Previously quoted prospect/);assert.match(form,/prospect@example.test/);
+    assert.match((await req('/admin/bookings/'+b.id+'/approve',{cookie:admin,form:{}})).headers.get('location')!,/estimate-details-required/);
+  });
+
+  test('estimates do not reserve stock, but accepting one rechecks availability and staff cannot bypass admin access',async()=>{
+    const admin=await makeAdmin();
+    await req('/admin/bookings/new',{cookie:admin,form:{...quoteForm('first@example.test'),estimateOnly:'',items:JSON.stringify([{id:'diesel-mixer-9-cu-ft',term:'daily',qty:2,periods:1}])}});
+    const response=await req('/admin/bookings/new',{cookie:admin,form:quoteForm()});assert.equal(response.status,302);
+    const b=await prisma.booking.findFirstOrThrow({where:{status:'QUOTED'}});
+    await req('/admin/bookings/'+b.id+'/approve',{cookie:admin,form:{}});
+    assert.equal((await prisma.booking.findUniqueOrThrow({where:{id:b.id}})).status,'QUOTED');
+
+    const customer=await signup();assert.equal((await req('/admin/bookings/new',{cookie:customer,form:quoteForm()})).status,302);
+    assert.equal(await prisma.booking.count(),2);
+  });
+
+  test('verified registration claims matching paid guest rentals once and excludes unpaid estimates and other owners',async()=>{
+    const admin=await makeAdmin();await req('/admin/bookings/new',{cookie:admin,form:quoteForm()});
+    const b=await prisma.booking.findFirstOrThrow();
+    await req('/admin/bookings/'+b.id+'/approve',{cookie:admin,form:{}});
+    await req('/admin/bookings/'+b.id+'/paid',{cookie:admin,form:{amount:'5000'}});
+    assert.equal((await prisma.booking.findUniqueOrThrow({where:{id:b.id}})).status,'PAID');
+    await req('/admin/bookings/new',{cookie:admin,form:quoteForm()});
+    await prisma.booking.create({data:{customerName:'Already owned rental',customerEmail:'prospect@example.test',userId:(await prisma.user.findUniqueOrThrow({where:{email:'admin@example.com'}})).id,status:'PAID',amountPaidCents:100000,adminEditedAt:new Date(),requestText:'Historic',termsText:'Terms',signature:'Admin entry',initials:'-',agreedToTerms:false,paymentAck:false}});
+    const sent=captureEmails(),registration=await req('/account/signup',{form:{name:'Registered Prospect',email:'prospect@example.test',phone:'3455550888',password:'longenough1'}});
+    assert.equal(registration.status,302);
+    const user=await prisma.user.findUniqueOrThrow({where:{email:'prospect@example.test'}});
+    assert.equal(user.emailVerifiedAt,null);assert.equal((await rewardsForUser(user.id)).points,0);
+    const verify=sent.find(m=>/account\/verify\?token=/.test(m.text));assert.ok(verify);
+    const confirmation=await req(confirmPath(verify.text));assert.equal(confirmation.status,200);
+    const linked=await prisma.booking.findUniqueOrThrow({where:{id:b.id}});assert.equal(linked.userId,user.id);
+    assert.equal((await rewardsForUser(user.id)).points,5000);assert.equal((await rewardsForUser(user.id)).tier,'Silver');
+    const{claimGuestBookings}=await import('./guest-booking-claims.js');assert.equal(await prisma.$transaction(tx=>claimGuestBookings(tx,user.id)),0);
+    assert.equal((await rewardsForUser(user.id)).points,5000);assert.equal(await prisma.booking.count({where:{userId:user.id}}),2);
+    assert.equal((await req('/account/profile',{cookie:sessionCookie(registration)})).status,200);
+  });
+
+  test('existing verified customer estimates link by email and use earned rewards; mismatched account recipients are rejected',async()=>{
+    await signup();const user=await prisma.user.update({where:{email:'kim@example.com'},data:{rewardCreditCents:600000}});
+    const admin=await makeAdmin();assert.equal((await req('/admin/bookings/new',{cookie:admin,form:quoteForm('KIM@EXAMPLE.COM')})).status,302);
+    const b=await prisma.booking.findFirstOrThrow();assert.equal(b.userId,user.id);assert.equal(b.discountPercent,5);assert.equal(b.status,'QUOTED');
+    assert.equal((await req('/admin/bookings/new',{cookie:admin,form:{...quoteForm(),userId:String(user.id)}})).status,400);
+  });
+
+
+  test('admin can review a saved PDF and then send that estimate once without creating another number',async()=>{
+    const admin=await makeAdmin(),sent=captureEmails();
+    await req('/admin/bookings/new',{cookie:admin,form:{...quoteForm(),emailAction:'silent'}});
+    const b=await prisma.booking.findFirstOrThrow({include:{estimate:true}});assert.equal(b.estimate!.emailSuppressed,true);assert.equal(sent.length,0);
+    assert.equal((await req('/admin/bookings/'+b.id+'/documents/estimate',{cookie:admin})).status,200);
+    const form={version:b.updatedAt.toISOString()};await req('/admin/bookings/'+b.id+'/send-estimate',{cookie:admin,form});
+    await req('/admin/bookings/'+b.id+'/send-estimate',{cookie:admin,form});
+    assert.equal(sent.filter(m=>m.subject.includes('estimate #')).length,1);assert.equal((await prisma.estimate.findUniqueOrThrow({where:{bookingId:b.id}})).number,b.estimate!.number);
+  });
+
+  test('a verified company signup pools matching paid prospect history into that company without duplicating points',async()=>{
+    const company=await prisma.company.create({data:{name:'Prospect Builders',nameKey:'prospectbuilders',domain:'prospectbuilders.ky'}});
+    const admin=await makeAdmin();await req('/admin/bookings/new',{cookie:admin,form:quoteForm('staff@prospectbuilders.ky')});
+    const b=await prisma.booking.findFirstOrThrow();await req('/admin/bookings/'+b.id+'/approve',{cookie:admin,form:{}});await req('/admin/bookings/'+b.id+'/paid',{cookie:admin,form:{amount:'6000'}});
+    const sent=captureEmails();await req('/account/signup',{form:{name:'Company Prospect',email:'staff@prospectbuilders.ky',phone:'3455550888',password:'longenough1',company:company.name}});
+    const verification=sent.find(m=>m.text.includes('/account/verify?token='));assert.ok(verification);await req(confirmPath(verification.text));
+    const user=await prisma.user.findUniqueOrThrow({where:{email:'staff@prospectbuilders.ky'}});assert.equal(user.companyAccountId,company.id);
+    const linked=await prisma.booking.findUniqueOrThrow({where:{id:b.id}});assert.equal(linked.companyAccountId,company.id);assert.equal((await rewardsForUser(user.id)).points,6000);
+    const other=await prisma.user.create({data:{name:'Other staff',email:'other@prospectbuilders.ky',passwordHash:'unused',emailVerifiedAt:new Date(),company:company.name,companyAccountId:company.id}});
+    assert.equal((await rewardsForUser(other.id)).points,6000);
+  });
+
   test("admin-created bookings price duration, reserve stock and do not forge a customer signature",async()=>{
     const customer=await signup(),admin=await makeAdmin();const user=await prisma.user.findUniqueOrThrow({where:{email:'kim@example.com'}});
     const form={userId:String(user.id),customerName:'Kim Ebanks',customerEmail:user.email,startDate:'2030-08-01',startTime:'08:00',area:'7 Mile Beach',siteAddress:'20 Work Road',rentalCollection:'pickup',jobDetails:'Extended crane service',items:JSON.stringify([{id:'rt40',term:'hourly',qty:6,periods:1,rate:145}])};

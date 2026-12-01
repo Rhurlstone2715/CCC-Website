@@ -10,6 +10,7 @@ datasource db {
 }
 
 enum BookingStatus {
+  QUOTED
   PENDING
   APPROVED
   PAID
