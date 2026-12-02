@@ -22,7 +22,7 @@ quickBooksAdmin.post('/setup',async c=>{
  if(!companyName||companyName.length>159||!serviceItem||serviceItem.length>159||!taxCode||taxCode.length>3||f.currencyConfirmed!=='on')return c.text('Complete the company, item, non-taxable code and KYD confirmation.',400);
  const creds=credential(),passwordHash=await hashPassword(creds.password);
  await prisma.$transaction(async tx=>{await tx.quickBooksConnection.upsert({where:{id:1},create:{id:1,username:creds.username,passwordHash,companyName,serviceItem,taxCode},update:{username:creds.username,passwordHash,companyName,serviceItem,taxCode,enabledAt:null,lastError:null,lastConnectedAt:null}});await tx.quickBooksTicket.deleteMany();});
- c.header('Cache-Control','no-store');return c.html(<AdminPage title="Connector password" user={(await currentUser(c))!} pending={await pendingCount()}><h1>Save your connector password</h1><p>Enter this password in QuickBooks Web Connector. It is shown only once. Do not use your QuickBooks administrator password.</p><p><code>{creds.password}</code></p><p><a class="button primary" href={`${path}/connection.qwc`}>Download .qwc file</a></p><a href={path}>Back to QuickBooks setup</a></AdminPage>);
+ c.header('Cache-Control','no-store');return c.html(<AdminPage title="Connector password" user={(await currentUser(c))!} pending={await pendingCount()}><h1>Save your connector password</h1><p>Enter this password in QuickBooks Web Connector. It is shown only once. Do not use your QuickBooks administrator password.</p><p><code style="overflow-wrap:anywhere;user-select:all">{creds.password}</code></p><p><a class="button primary" href={`${path}/connection.qwc`}>Download .qwc file</a></p><a href={path}>Back to QuickBooks setup</a></AdminPage>);
 });
 quickBooksAdmin.get('/connection.qwc',async c=>{const config=await prisma.quickBooksConnection.findUnique({where:{id:1}});if(!config)return c.notFound();const base=process.env.PUBLIC_URL?.replace(/\/$/,'');if(!base?.startsWith('https://'))return c.text('Set the public HTTPS website URL first.',400);c.header('Content-Type','application/xml');c.header('Content-Disposition','attachment; filename="Cayman-Crane-QuickBooks.qwc"');return c.body(qwc(base,config.username));});
 quickBooksAdmin.post('/toggle',async c=>{const f=await c.req.parseBody();await prisma.quickBooksConnection.update({where:{id:1},data:{enabledAt:f.enable==='yes'?new Date():null}});await prisma.quickBooksTicket.deleteMany();return c.redirect(path);});
@@ -47,7 +47,7 @@ quickBooksSoap.post('/',async c=>{
   if(Date.now()-authWindow>60000){authWindow=Date.now();authFailures=0;}
   if(authFailures>=12||!config||arg('strUserName')!==config.username||!await verifyPassword(arg('strPassword'),config.passwordHash)){authFailures++;return respond('<string></string><string>nvu</string>');}
   const ticket=randomBytes(32).toString('hex');await prisma.$transaction(async tx=>{await tx.$queryRaw`SELECT "id" FROM "QuickBooksConnection" WHERE "id"=1 FOR UPDATE`;await tx.quickBooksTicket.deleteMany({where:{expiresAt:{lt:new Date()}}});const active=await tx.quickBooksTicket.count({where:{expiresAt:{gte:new Date()}}});if(active)throw Error('Another connector session is active. Retry in 15 minutes.');await tx.quickBooksTicket.create({data:{hash:digest(ticket),expiresAt:new Date(Date.now()+15*60000)}});await tx.quickBooksConnection.update({where:{id:1},data:{lastConnectedAt:new Date()}});});
-  return respond(`<string>${ticket}</string><string></string>`);
+  return respond(`<string>${ticket}</string><string>${xml(config.companyFile||'')}</string>`);
  }
  const ticket=await prisma.quickBooksTicket.findUnique({where:{hash:digest(arg('ticket'))}});if(!ticket||ticket.expiresAt<new Date()||!config)return c.body('Invalid or expired connector ticket',401);
  const fail=async(message:string)=>{await prisma.quickBooksTicket.update({where:{hash:ticket.hash},data:{error:message}});await prisma.quickBooksConnection.update({where:{id:1},data:{lastError:message}});if(ticket.jobId)await prisma.quickBooksExport.updateMany({where:{id:ticket.jobId,status:'QUEUED'},data:{status:'ERROR',error:message}});};
@@ -57,6 +57,7 @@ quickBooksSoap.post('/',async c=>{
  let job=ticket.jobId?await prisma.quickBooksExport.findUnique({where:{id:ticket.jobId}}):null;
  if(method==='sendRequestXML'){
   if(ticket.error)return respond('');
+  const file=arg('strCompanyFileName');if(file){if(config.companyFile&&config.companyFile.toLowerCase()!==file.toLowerCase()){await fail('The QuickBooks company file path changed. Reopen the original authorized file; contact support before moving this connection to another file.');return respond('');}if(!config.companyFile)await prisma.quickBooksConnection.update({where:{id:1},data:{companyFile:file}});}
   if(ticket.phase==='company')return respond(xml(qbRequest('<CompanyQueryRq/>')));
   if(ticket.phase==='preferences')return respond(xml(qbRequest('<PreferencesQueryRq/>')));
   if(ticket.phase==='tax')return respond(xml(qbRequest(`<SalesTaxCodeQueryRq><FullName>${xml(config.taxCode)}</FullName></SalesTaxCodeQueryRq>`)));
