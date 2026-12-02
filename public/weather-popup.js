@@ -4,7 +4,7 @@
  const button=node('button','☀ Weather','ccc-weather-button');button.id='ccc-weather-button';button.type='button';button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls','ccc-weather-popup');
  const popup=node('section',null,'ccc-weather-popup');popup.id='ccc-weather-popup';popup.hidden=true;popup.setAttribute('aria-labelledby','ccc-weather-title');
  const header=node('div',null,'ccc-weather-head'),title=node('h2','Grand Cayman weather');title.id='ccc-weather-title';const close=node('button','×','ccc-weather-close');close.type='button';close.setAttribute('aria-label','Close weather');header.append(title,close);
- const body=node('div',null,'ccc-weather-body');body.setAttribute('aria-live','polite');popup.append(header,body);document.body.append(button,popup);
+ const body=node('div',null,'ccc-weather-body');body.setAttribute('aria-live','polite');const radar=node('a','Local radar ↗','ccc-weather-radar');radar.href='https://www.weather.gov.ky/radar-images';radar.target='_blank';radar.rel='noopener noreferrer';radar.setAttribute('aria-label','Local radar (opens in a new tab)');const actions=node('div',null,'ccc-weather-actions');actions.append(radar);popup.append(header,body,actions);document.body.append(button,popup);
  let fetching=false,loaded=false;const today=()=>new Date(Date.now()-5*3600000).toISOString().slice(0,10);
  const remember=()=>{try{localStorage.setItem('ccc-weather-seen',today());}catch{}};
  const icon=s=>s==='unknown'?'🌡':/night/.test(s)&&/clearsky|fair/.test(s)?'🌙':/thunder/.test(s)?'⛈':/rain|showers|sleet/.test(s)?'🌧':/snow/.test(s)?'🌨':/partly|fair/.test(s)?'🌤':/cloud|fog/.test(s)?'☁':'☀';
