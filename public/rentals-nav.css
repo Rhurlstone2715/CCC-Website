@@ -732,3 +732,13 @@ html{scroll-padding-top:calc(var(--site-header-height,130px) + 12px)}
 #addonDialog[open]:has(.addon-crew){display:flex;flex-direction:column;overflow:hidden}
 #addonDialog:has(.addon-crew)>.addon-head,#addonDialog:has(.addon-crew)>.addon-actions{flex-shrink:0}
 #addonDialog:has(.addon-crew)>.addon-list{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}
+
+/* Keep the optional lifting crew recommendation prominent above attachments. */
+#addonDialog .addon-crew{border:2px solid var(--red);border-left-width:6px;background:#fff5f5;border-radius:8px;padding:18px;box-shadow:0 3px 12px #a3070b12}
+#addonDialog .addon-crew .addon-choice{align-items:flex-start}
+#addonDialog .addon-crew .addon-check{width:26px;height:26px;margin-top:4px}
+#addonDialog .addon-crew .addon-choice b{font-size:1.2rem;line-height:1.25;color:var(--ink)}
+#addonDialog .addon-crew .addon-choice small{font-weight:800;letter-spacing:.02em}
+#addonDialog .crew-starting-rate{display:block;color:var(--red);font-size:.95rem;margin-top:8px}
+#addonDialog .addon-crew:has(.addon-check:checked){background:#ffeded}
+@media(max-width:650px){#addonDialog .addon-crew{padding:14px;grid-template-columns:minmax(0,1fr)}#addonDialog .addon-crew .addon-choice img{width:54px;height:64px}#addonDialog .addon-crew .addon-choice{gap:9px}#addonDialog .addon-crew .addon-choice b{font-size:1.1rem}}
