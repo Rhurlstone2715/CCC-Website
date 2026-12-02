@@ -2,14 +2,10 @@
 
 Public rentals/category and equipment pages show a small dismissible, non-modal weather card at the top right beneath the site header once per Cayman calendar day per browser. A Weather button in the same position reopens it. The card follows header height changes and scrolling without dimming the page or moving focus on automatic opening. Auto-opening is skipped while a dialog, cart, form input or background tab is active. Admin/account flows do not auto-open weather.
 
-The same-origin GET /api/weather endpoint reads MET Norway Locationforecast compact for George Town (19.2866, -81.3744), a representative Grand Cayman location. No visitor geolocation or personal information is requested. Current conditions are modelled, labelled accordingly, and show source update time. Tomorrow means the next America/Cayman calendar day; the high/low use its available hourly forecast temperatures.
+The same-origin GET /api/weather endpoint reads the public Cayman Islands National Weather Service homepage and current-weather page at https://www.weather.gov.ky/. Current readings are labelled West Bay station, with their own observation time. Tomorrow is the next America/Cayman calendar day and uses the official published daily high/low and condition, not hourly model samples. Temperatures stay Fahrenheit; station and forecast wind speeds are converted from knots to mph. No visitor geolocation is requested.
 
-The server caches for at least 15 minutes and honors a later provider Expires header. Concurrent misses share one request. Cached data up to two hours old can be shown with an explicit last-available label if the upstream fails; outdated days and unavailable data are not invented. Upstream timeout is eight seconds. The provider receives a descriptive User-Agent with company contact information.
+The server caches for ten minutes and shares concurrent fetches. Provider requests time out after eight seconds. Failures pause retries for one minute; cached data up to two hours old can be shown with a last-available label, provided its tomorrow date still matches. Missing or old forecasts show unavailable. Station readings older than three hours are omitted in favor of explicitly labelled today forecast highs/lows. Source timestamps are interpreted in Cayman time. The integration never substitutes another weather provider.
 
-Data attribution and commercial-use license: MET Norway, CC BY 4.0.
-https://www.met.no/en/free-meteorological-data/Licensing-and-crediting
-https://api.met.no/doc/TermsOfService
+The card links directly to the official source. HTML is parsed server-side into selected plain text/validated numbers; upstream markup and scripts are never sent to the browser. DOM changes may require parser maintenance. No account credentials or API keys are needed.
 
-The only browser storage is ccc-weather-seen (Cayman date), used to avoid repeated popups. No additional secrets, workers or subscription are required.
-
-Displayed temperatures (current and forecast) are Fahrenheit; wind speeds are miles per hour. Provider values remain Celsius and km/h internally and are converted for display.
+The only browser storage is ccc-weather-seen (Cayman date), used to avoid repeated popups.

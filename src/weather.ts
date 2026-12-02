@@ -1,21 +1,27 @@
 import{Hono}from'hono';
+import{load as parse}from'cheerio';
 const day=(time:number)=>new Date(time-5*3600000).toISOString().slice(0,10);
-type Row={time:string;data:{instant:{details:{air_temperature:number;wind_speed:number;relative_humidity:number}};next_1_hours?:{summary:{symbol_code:string}};next_6_hours?:{summary:{symbol_code:string}}}};
-export function weatherSummary(raw:any,now=Date.now()){
- const rows=raw?.properties?.timeseries as Row[];if(!Array.isArray(rows)||!rows.length)throw Error('Weather data unavailable');
- const valid=rows.filter(r=>Number.isFinite(Date.parse(r.time))&&Number.isFinite(r.data?.instant?.details?.air_temperature));
- const current=valid.reduce<Row|null>((best,r)=>Math.abs(Date.parse(r.time)-now)<Math.abs(Date.parse(best?.time||'')-now)||!best?r:best,null);
- if(!current||Math.abs(Date.parse(current.time)-now)>3*3600000)throw Error('Current weather unavailable');
- const tomorrowDate=day(now+86400000),tomorrow=valid.filter(r=>day(Date.parse(r.time))===tomorrowDate);
- if(tomorrow.length<4)throw Error('Tomorrow forecast unavailable');
- const symbol=(r:Row)=>r.data.next_1_hours?.summary.symbol_code||r.data.next_6_hours?.summary.symbol_code||'unknown';
- const midday=tomorrow.reduce((a,b)=>Math.abs(new Date(b.time).getUTCHours()-17)<Math.abs(new Date(a.time).getUTCHours()-17)?b:a);
- return{location:'Grand Cayman',area:'George Town area',timezone:'America/Cayman',updatedAt:raw.properties.meta.updated_at,current:{time:current.time,temperature:current.data.instant.details.air_temperature,windKph:Math.round(current.data.instant.details.wind_speed*3.6),humidity:current.data.instant.details.relative_humidity,symbol:symbol(current)},tomorrow:{date:tomorrowDate,low:Math.min(...tomorrow.map(r=>r.data.instant.details.air_temperature)),high:Math.max(...tomorrow.map(r=>r.data.instant.details.air_temperature)),symbol:symbol(midday)},source:'MET Norway',sourceUrl:'https://www.met.no/en',stale:false};
+const clean=(s:string)=>s.replace(/\s+/g,' ').trim();
+function timestamp(s:string){const m=clean(s).match(/(\d{1,2}) ([A-Za-z]+) (\d{4}) (\d{1,2}):(\d{2}) (AM|PM)/i);if(!m)throw Error('Missing weather timestamp');const month=['january','february','march','april','may','june','july','august','september','october','november','december'].indexOf(m[2].toLowerCase());if(month<0)throw Error('Invalid month');return new Date(Date.UTC(+m[3],month,+m[1],+m[4]%12+(/pm/i.test(m[6])?12:0)+5,+m[5])).toISOString();}
+function number(s:string){const n=Number.parseFloat(s);if(!Number.isFinite(n))throw Error('Missing weather value');return n;}
+export function weatherSummary(forecastHtml:string,currentHtml:string,now=Date.now()){
+ const $=parse(forecastHtml),station=parse(currentHtml),updatedAt=timestamp($('#forecastDate').text());
+ if(day(Date.parse(updatedAt))!==day(now)||Date.parse(updatedAt)>now+15*60000)throw Error('Outdated forecast');
+ const tomorrowDate=day(now+86400000),date=new Date(tomorrowDate+'T12:00:00Z'),label=date.toLocaleDateString('en-US',{month:'short',timeZone:'UTC'})+' '+String(date.getUTCDate()).padStart(2,'0');
+ const card=$('#pill-weekly .items').filter((_,el)=>clean($(el).text()).includes(label)).first();
+ if(!card.length)throw Error('Tomorrow forecast unavailable');
+ const temps=card.find('.temp-unit-f');const high=number(temps.eq(0).text()),low=number(temps.eq(1).text());if(low>high||low<30||high>120)throw Error('Invalid forecast temperatures');
+ const condition=card.find('i[title]').not('[title="Winds"],[title="Sea Conditions"]').first().attr('title')||'';
+ if(!condition)throw Error('Missing forecast conditions');
+ const wind=clean(card.find('[title="Winds"]').next('span').text()).replace(/(\d+(?:\.\d+)?)(?=\s*(?:to\s*\d+(?:\.\d+)?\s*)?knots)/g,n=>String(Math.round(+n*1.150779))).replace(/knots/g,'mph');
+ let current:null|{time:string;temperature:number;windMph:number;humidity:number;station:string}=null;
+ try{const time=timestamp(station('#cw-last-updated').text()),name=clean(station('#cw-station-select option[selected]').text());if(name!=='West Bay'||Math.abs(now-Date.parse(time))>3*3600000)throw Error('Station unavailable');const temperature=number(station('#cw-temperature').text()),humidity=number(station('#cw-humidity').text()),windMph=number(station('#cw-wind-speed').text())*1.150779;if(!/°\s*F/.test(station('#cw-temperature').text())||temperature<30||temperature>120||humidity<0||humidity>100||windMph<0||windMph>200)throw Error('Invalid observation');current={time,temperature,windMph:Math.round(windMph),humidity,station:name};}catch{/* Forecast remains available when station readings are unavailable. */}
+ return{location:'Grand Cayman',area:'Grand Cayman · Cayman time',timezone:'America/Cayman',updatedAt,current,today:{high:number($('#pill-today .max-temp').text()),low:number($('#pill-today .min-temp').text()),condition:clean($('#pill-today .morning-thunderstorms').first().text())},tomorrow:{date:tomorrowDate,low,high,condition,wind},source:'Cayman Islands National Weather Service',sourceUrl:'https://www.weather.gov.ky/',stale:false};
 }
 let cached:ReturnType<typeof weatherSummary>|null=null,loaded=0,freshUntil=0,failedUntil=0,inflight:Promise<ReturnType<typeof weatherSummary>>|null=null;
 async function load(){
- const response=await fetch('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=19.2866&lon=-81.3744',{headers:{'User-Agent':'CaymanCraneWeather/1.0 https://www.caymancrane.com (caymancrane@gmail.com)'},signal:AbortSignal.timeout(8000)});
- if(!response.ok)throw Error('Weather provider unavailable');const result=weatherSummary(await response.json());cached=result;loaded=Date.now();const expires=Date.parse(response.headers.get('expires')||'');freshUntil=Math.max(loaded+15*60000,Number.isFinite(expires)?expires:0);return result;
+ const pages=await Promise.all(['https://www.weather.gov.ky/','https://www.weather.gov.ky/current-weather'].map(async url=>{const response=await fetch(url,{headers:{'User-Agent':'CaymanCraneWeather/1.0 https://www.caymancrane.com'},signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error('Weather provider unavailable');return response.text();}));
+ const result=weatherSummary(pages[0],pages[1]);cached=result;loaded=Date.now();freshUntil=loaded+10*60000;return result;
 }
 export const weather=new Hono();
 weather.get('/',async c=>{
