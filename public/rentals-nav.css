@@ -721,3 +721,14 @@ input,select,textarea{font-size:1rem}
 .site-header{position:sticky;top:0;z-index:40}
 html{scroll-padding-top:calc(var(--site-header-height,130px) + 12px)}
 .site-header .mobile-nav.open{max-height:calc(100dvh - var(--site-header-height,130px) - 8px)}
+
+/* Crew services have independent headcount and duration, not attachment quantity. */
+.addon-crew .addon-config{display:grid;grid-template-columns:repeat(2,minmax(90px,1fr));gap:10px;max-width:310px;min-width:0}
+.addon-crew .addon-config>label:first-child{grid-column:1/-1}
+.addon-crew .addon-config select,.addon-crew .addon-config input{width:100%;max-width:100%;min-width:0}
+.addon-crew-total{grid-column:1/-1;margin:0;font-size:.9rem;font-weight:750;text-align:right}
+@media(max-width:650px){.addon-crew .addon-config{max-width:none}.addon-crew-total{text-align:left}}
+/* Keep the crew choice, close control and action buttons reachable while extras scroll. */
+#addonDialog[open]:has(.addon-crew){display:flex;flex-direction:column;overflow:hidden}
+#addonDialog:has(.addon-crew)>.addon-head,#addonDialog:has(.addon-crew)>.addon-actions{flex-shrink:0}
+#addonDialog:has(.addon-crew)>.addon-list{flex:1 1 auto;min-height:0;max-height:none;overflow:auto}

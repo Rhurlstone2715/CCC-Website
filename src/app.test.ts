@@ -1978,6 +1978,22 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
       const b=await prisma.booking.findUniqueOrThrow({where:{id:e.bookingId}});assert.equal(b.discountPercent,percent);assert.equal(b.estimateCents,total*100);
     }
   });
+
+  test('cranes and boom trucks offer optional crew without replacing attachments or changing prices',async()=>{
+    const machines=await prisma.product.findMany({where:{category:{in:['Rough Terrain Cranes','Boom Trucks']}}});assert.equal(machines.length,6);
+    assert.ok(machines.every(p=>p.addOns.includes('rigger-banksman')));
+    const before=machines.map(p=>({id:p.id,rates:p.rates,quantity:p.availableQuantity,addOns:p.addOns.filter(id=>id!=='rigger-banksman')}));
+    for(const old of before)await prisma.product.update({where:{id:old.id},data:{addOns:old.addOns}});
+    const sql=readFileSync('prisma/migrations/20261202120000_crane_crew_addons/migration.sql','utf8');await prisma.$executeRawUnsafe(sql);await prisma.$executeRawUnsafe(sql);
+    for(const old of before){const p=await prisma.product.findUniqueOrThrow({where:{id:old.id}});assert.equal(p.addOns.filter(id=>id==='rigger-banksman').length,1);assert.deepEqual(p.addOns.filter(id=>id!=='rigger-banksman'),old.addOns);assert.deepEqual(p.rates,old.rates);assert.equal(p.availableQuantity,old.quantity);}
+    const cookie=await signup();
+    for(const[crewTerm,periods,crewTotal]of[['hourly',6,600],['daily',2,1260]] as const){
+      await req('/api/bookings',{cookie,json:{...booking,details:{area:'George Town',siteAddress:'Crew add-on test',rentalCollection:'delivery',items:[{id:'altec2595',term:'daily',qty:1},{id:'rigger-banksman',term:crewTerm,qty:2,periods}]}}});
+      const b=await prisma.booking.findFirstOrThrow({orderBy:{id:'desc'},include:{estimate:true}}),lines=b.items as any[];
+      assert.equal(lines.find(l=>l.id==='rigger-banksman').amount,crewTotal);const snapshot=b.estimate!.snapshot as any;assert.equal(snapshot.deliveryCents,15000);assert.equal(snapshot.totalCents,(1035+crewTotal+150)*100);assert.ok(!snapshot.rows.some((r:any)=>/Delivery|Collection/.test(r.item)&&/rigger|banksman/i.test(r.description)));
+    }
+  });
+
   test("rigger headcount and hourly or daily duration price consistently through checkout, PDFs and admin edits",async()=>{
     const cookie=await signup(),admin=await makeAdmin();
     const crew=await prisma.product.findUniqueOrThrow({where:{id:'rigger-banksman'}});assert.deepEqual(crew.rates,{hourly:50,daily:315});assert.equal(crew.operatorService,true);
@@ -2109,7 +2125,7 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
   test("add-ons and generator suggestions come from the catalog", async () => {
     const catalog = await buildCatalog();
     const byId = new Map(catalog.products.map(p => [p.id as string, p]));
-    assert.deepEqual(byId.get("rt40")!.addOns, ["bin", "liftingbeams", "spreaderbars", "spreaderbeams", "concrete-bottom", "concrete-side", "blockforks"]);
+    assert.deepEqual(byId.get("rt40")!.addOns, ["rigger-banksman", "bin", "liftingbeams", "spreaderbars", "spreaderbeams", "concrete-bottom", "concrete-side", "blockforks"]);
     assert.deepEqual(byId.get("gth844")!.addOns, ["jib", "bucket", "manbasket", "telehandler-blockfork"]);
     assert.equal(byId.get("rt40")!.needsPower, undefined);
     assert.equal(byId.get("mini-welder")!.needsPower, true);
