@@ -30,3 +30,7 @@ Pairing grants write access to create customers/estimates/invoices. The .qwc fil
 Automated tests cover amount preservation, signed discounts, XML escaping and DTD rejection, authentication/admin boundaries, company/currency rejection, source changes, persisted duplicate prevention and recovery after a lost acknowledgement. End-to-end qbXML acceptance still requires the actual installed QuickBooks/Web Connector version and company file. This integration does not promise vendor support for Desktop 2023.
 
 SOAP bodies are capped at 512 KB. Tickets are random, stored hashed, expire after 15 minutes and allow only one active connector session. Expired sessions can retry with reference lookup. Invalid passwords are rate limited, and errors do not log credentials, customer payloads or raw QuickBooks responses. Admin routes use existing authentication and same-origin-write protection.
+
+## Registration troubleshooting
+
+A supplied December 2 Windows log showed a null registry key name before QBWC1022/QBWC1039, even after upgrading Web Connector. Generated QWC files now explicitly supply stable AppUniqueName and AppDisplayName values matching AppName, as supported by Intuit. The OwnerID, FileID and connector credentials remain unchanged. Download the QWC again without saving/resetting setup. This addresses the missing-name registration input; it does not establish that the separate local FileID-query XML parse error is resolved. Do not upgrade a company file or clear registry/FileID stamps as a speculative fix.
