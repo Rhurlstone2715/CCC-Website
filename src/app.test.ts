@@ -1987,23 +1987,35 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     const sql=readFileSync('prisma/migrations/20261202120000_crane_crew_addons/migration.sql','utf8');await prisma.$executeRawUnsafe(sql);await prisma.$executeRawUnsafe(sql);
     for(const old of before){const p=await prisma.product.findUniqueOrThrow({where:{id:old.id}});assert.equal(p.addOns.filter(id=>id==='rigger-banksman').length,1);assert.deepEqual(p.addOns.filter(id=>id!=='rigger-banksman'),old.addOns);assert.deepEqual(p.rates,old.rates);assert.equal(p.availableQuantity,old.quantity);}
     const cookie=await signup();
-    for(const[crewTerm,periods,crewTotal]of[['hourly',6,600],['daily',2,1260]] as const){
+    for(const[crewTerm,periods,crewTotal]of[['hourly',6,420],['daily',2,1260]] as const){
       await req('/api/bookings',{cookie,json:{...booking,details:{area:'George Town',siteAddress:'Crew add-on test',rentalCollection:'delivery',items:[{id:'altec2595',term:'daily',qty:1},{id:'rigger-banksman',term:crewTerm,qty:2,periods}]}}});
       const b=await prisma.booking.findFirstOrThrow({orderBy:{id:'desc'},include:{estimate:true}}),lines=b.items as any[];
       assert.equal(lines.find(l=>l.id==='rigger-banksman').amount,crewTotal);const snapshot=b.estimate!.snapshot as any;assert.equal(snapshot.deliveryCents,15000);assert.equal(snapshot.totalCents,(1035+crewTotal+150)*100);assert.ok(!snapshot.rows.some((r:any)=>/Delivery|Collection/.test(r.item)&&/rigger|banksman/i.test(r.description)));
     }
   });
 
+
+  test('rigger hourly rate migration preserves daily pricing and saved rental charges',async()=>{
+    await prisma.product.update({where:{id:'rigger-banksman'},data:{rates:{hourly:50,daily:315,weekly:1200}}});
+    const cookie=await signup();await req('/api/bookings',{cookie,json:{...booking,details:{items:[{id:'rigger-banksman',term:'hourly',qty:2,periods:4}]}}});
+    const old=await prisma.booking.findFirstOrThrow({include:{estimate:true}});assert.equal(old.estimateCents,40000);
+    const sql=readFileSync('prisma/migrations/20261202140000_rigger_hourly_rate/migration.sql','utf8');await prisma.$executeRawUnsafe(sql);await prisma.$executeRawUnsafe(sql);
+    assert.deepEqual((await prisma.product.findUniqueOrThrow({where:{id:'rigger-banksman'}})).rates,{hourly:35,daily:315,weekly:1200});
+    const saved=await prisma.booking.findUniqueOrThrow({where:{id:old.id},include:{estimate:true}});assert.equal(saved.estimateCents,40000);assert.deepEqual(saved.items,old.items);assert.deepEqual(saved.estimate!.pdf,old.estimate!.pdf);
+    await req('/api/bookings',{cookie,json:{...booking,details:{items:[{id:'rigger-banksman',term:'hourly',qty:2,periods:4}]}}});
+    assert.equal((await prisma.booking.findFirstOrThrow({orderBy:{id:'desc'}})).estimateCents,28000);
+  });
+
   test("rigger headcount and hourly or daily duration price consistently through checkout, PDFs and admin edits",async()=>{
     const cookie=await signup(),admin=await makeAdmin();
-    const crew=await prisma.product.findUniqueOrThrow({where:{id:'rigger-banksman'}});assert.deepEqual(crew.rates,{hourly:50,daily:315});assert.equal(crew.operatorService,true);
-    for(const [term,periods,total]of [['daily',1,630],['daily',3,1890],['hourly',4,400]] as const){
+    const crew=await prisma.product.findUniqueOrThrow({where:{id:'rigger-banksman'}});assert.deepEqual(crew.rates,{hourly:35,daily:315});assert.equal(crew.operatorService,true);
+    for(const [term,periods,total]of [['daily',1,630],['daily',3,1890],['hourly',4,280]] as const){
       const response=await req('/api/bookings',{cookie,json:{...booking,details:{items:[{id:'rigger-banksman',term,qty:2,periods}]}}});assert.equal(response.status,503,await response.clone().text());
       let b=await prisma.booking.findFirstOrThrow({orderBy:{id:'desc'}});assert.equal(b.estimateCents,total*100);const line=(b.items as any)[0];assert.equal(line.qty,2);assert.equal(line.periods??1,periods);assert.equal(line.amount,total);assert.equal(line.operator,true);
       const e=await prisma.estimate.findUniqueOrThrow({where:{bookingId:b.id}}),snapshot=e.snapshot as unknown as EstimateSnapshot;assert.equal(snapshot.totalCents,total*100);assert.match(snapshot.rows[0].description,new RegExp(`2 riggers × ${periods} ${term==='hourly'?'hour':'day'}${periods===1?'':'s'}`));
       if(term==='hourly'){
         const form={version:b.updatedAt.toISOString(),userId:String(b.userId),customerName:b.customerName,customerEmail:b.customerEmail,startDate:'2035-12-01',startTime:'08:00',area:'George Town',siteAddress:'Rigger job',rentalCollection:'delivery',reason:'Extend crew work to six hours',items:JSON.stringify([{id:'rigger-banksman',term:'hourly',qty:2,periods:6}])};
-        const edit=await req(`/admin/bookings/${b.id}/edit`,{cookie:admin,form});assert.match(edit.headers.get('location')||'',/booking-edited/);b=await prisma.booking.findUniqueOrThrow({where:{id:b.id}});assert.equal(b.estimateCents,60000);
+        const edit=await req(`/admin/bookings/${b.id}/edit`,{cookie:admin,form});assert.match(edit.headers.get('location')||'',/booking-edited/);b=await prisma.booking.findUniqueOrThrow({where:{id:b.id}});assert.equal(b.estimateCents,42000);
       }
     }
     for(const periods of [0,1.5,8785])assert.equal((await req('/api/bookings',{cookie,json:{...booking,details:{items:[{id:'rigger-banksman',term:'hourly',qty:2,periods}]}}})).status,400);

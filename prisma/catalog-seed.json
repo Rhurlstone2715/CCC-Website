@@ -1517,7 +1517,7 @@
    "photo": true,
    "operatorService": true,
    "rates": {
-    "hourly": 50,
+    "hourly": 35,
     "daily": 315
    }
   }
