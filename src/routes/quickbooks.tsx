@@ -31,6 +31,8 @@ quickBooksAdmin.post('/retry',async c=>{const f=await c.req.parseBody(),id=Numbe
 const SOAP='http://developer.intuit.com/';
 const envelope=(method:string,result:string)=>`<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"><soap:Body><${method}Response xmlns="${SOAP}"><${method}Result>${result}</${method}Result></${method}Response></soap:Body></soap:Envelope>`;
 export const quickBooksSoap=new Hono();quickBooksSoap.use('*',bodyLimit({maxSize:512000}));
+// QBWC can probe AppURL with a normal HTTPS request before registering the app.
+quickBooksSoap.get('/',c=>{c.header('Cache-Control','no-store');return c.text('Cayman Crane QuickBooks Desktop Connector. Use QuickBooks Web Connector to connect.');});
 let authFailures=0,authWindow=0;
 quickBooksSoap.post('/',async c=>{
  c.header('Cache-Control','no-store');c.header('Content-Type','text/xml; charset=utf-8');

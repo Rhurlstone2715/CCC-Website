@@ -2700,6 +2700,7 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
 
   test('QuickBooks setup is admin only and SOAP refuses invalid credentials/tickets and unsafe XML',async()=>{
     assert.equal((await app.request('/admin/quickbooks')).status,302);
+    const probe=await app.request('/api/quickbooks');assert.equal(probe.status,200);assert.match(await probe.text(),/QuickBooks Desktop Connector/);assert.equal((await app.request('/api/quickbooks',{method:'HEAD'})).status,200);
     const call=async(method:string,inner:string)=>{const r=await app.request('/api/quickbooks',{method:'POST',headers:{'content-type':'text/xml'},body:`<s:Envelope xmlns:s="urn:soap"><s:Body><${method}>${inner}</${method}></s:Body></s:Envelope>`});return {status:r.status,text:await r.text()};};
     assert.match((await call('authenticate','<strUserName>wrong</strUserName><strPassword>wrong</strPassword>')).text,/<string>nvu<\/string>/);
     assert.equal((await call('sendRequestXML','<ticket>invalid</ticket>')).status,401);
