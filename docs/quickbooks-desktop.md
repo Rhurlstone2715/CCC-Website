@@ -1,0 +1,32 @@
+# QuickBooks Desktop connector
+
+Admin setup: `/admin/quickbooks`. Website endpoint: `/api/quickbooks` (QBWC SOAP 1.1, qbXML 13). This is a one-way export of current numbered estimates and numbered invoices. Intuit Web Connector runs on the Windows computer with the Desktop company file; the website cannot install or authorize it remotely. Desktop 2023 support ended May 31, 2026; real compatibility requires a local test. No successful Windows pairing or live financial transfer has been claimed by the website setup.
+
+## Pairing
+
+1. Back up the QuickBooks file. Confirm its home currency is KYD. Do not change an accounting file's currency just to make setup pass: review the file with the accountant if its actual home currency differs.
+2. In QuickBooks, identify/create a non-taxable **Service** item (for example Website Rentals) mapped to the correct income account. Identify its non-taxable sales tax code (often NON). These accounting choices are made in QuickBooks by the owner/accountant, not created by the website.
+3. In admin QuickBooks setup, enter the exact company name, service item full name and tax code; confirm KYD and save. Copy the one-time random connector password, then download the .qwc file. The website stores only a scrypt password hash.
+4. Open the company file as QuickBooks administrator. In File → Update Web Services / Intuit Web Connector, add the .qwc file, authorize this application, and enter its connector password. Allow access when QuickBooks is closed if unattended running is wanted and supported. The Windows computer must remain awake and connected, with Web Connector running in the user's session.
+5. Run Update Selected **while transfers remain paused**. This verifies company name, KYD home currency, Service item, and non-taxable sales tax code. Check last contact and setup error in the website admin page.
+6. Enable future estimates/invoices in website admin. Verify a single real document's customer, date, currency, line charges, discount and total in QuickBooks before queuing existing history. Turn on Auto-Run (15 minutes) on Windows. Avoid other accounting imports of these same documents.
+
+Pairing grants write access to create customers/estimates/invoices. The .qwc file contains no password. Saving setup again rotates its username/password, pauses transfers and invalidates tickets; update/re-add the application on Windows with the new file/password. Pausing stops new transfers. Do not point an already-used connection at another company/test file: transfer records are associated with the original accounting file. Contact the maintainer to plan a new-file migration rather than clearing statuses.
+
+## Data and behavior
+
+- Future current estimates and non-superseded invoices created after activation queue at the next connector poll. Existing history queues only by an explicit admin action. Archived/replaced estimate revisions are not separately exported.
+- Original document numbers are kept as RefNumber. Exact document date and KYD amounts are used. USD amounts printed on website PDFs are for reference and are not exported as another transaction.
+- Line descriptions include equipment/service details, original quantity/duration and original rate. The connector posts each exact line amount with quantity 1 to the configured Service item, including negative loyalty discounts. This preserves totals across the website's mixed hours/days/crew quantities, rather than guessing QuickBooks inventory items. It does not create or decrement QuickBooks inventory.
+- Customers use the exact company name where it fits QuickBooks' 41-character limit; longer names and individuals use a stable suffix. It queries before creating. Existing differently named records must be reconciled before enabling history; there is no fuzzy/automatic merge of accounting customers. Existing records are not overwritten with website contact details.
+- Confirmed prices are required and the signed line sum must equal the saved document total. Company, currency and non-taxable-code checks precede transaction creation.
+- Each document queues once, with a persistent checksum. QuickBooks is queried by number before an Add, even after a lost acknowledgement. A matching website marker/customer/total acknowledges the existing transaction. A conflict is marked REVIEW and is never overwritten automatically. ERROR can retry; REVIEW needs accounting/maintainer attention.
+- Website changes to a queued or synced snapshot flag REVIEW. Already-exported accounting documents are not silently edited/deleted; revised invoices have their own website numbers. Current source/hash are checked immediately before creating a transaction.
+- No ReceivePayment, deposits, receipts, journal entries, tax settings, inventory writes, or QuickBooks-to-website changes. Invoices export as receivables even if paid on the website; record/reconcile payments in QuickBooks separately to avoid duplicate deposits. Loyalty remains controlled by website admin payment confirmation.
+- Website PDFs, emails, bookings and loyalty balances are unchanged. The connection starts absent/paused in production. No env secrets are required; use the existing PUBLIC_URL HTTPS origin.
+
+## Validation and limitations
+
+Automated tests cover amount preservation, signed discounts, XML escaping and DTD rejection, authentication/admin boundaries, company/currency rejection, source changes, persisted duplicate prevention and recovery after a lost acknowledgement. End-to-end qbXML acceptance still requires the actual installed QuickBooks/Web Connector version and company file. This integration does not promise vendor support for Desktop 2023.
+
+SOAP bodies are capped at 512 KB. Tickets are random, stored hashed, expire after 15 minutes and allow only one active connector session. Expired sessions can retry with reference lookup. Invalid passwords are rate limited, and errors do not log credentials, customer payloads or raw QuickBooks responses. Admin routes use existing authentication and same-origin-write protection.

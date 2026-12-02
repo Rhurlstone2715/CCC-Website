@@ -505,3 +505,41 @@ model TrafficSeen {
  hash String
  @@id([day,kind,hash])
 }
+
+// Desktop integration is opt-in; passwords and session tickets are stored as hashes.
+model QuickBooksConnection {
+ id Int @id
+ username String @unique
+ passwordHash String
+ companyName String
+ serviceItem String
+ taxCode String
+ enabledAt DateTime?
+ lastConnectedAt DateTime?
+ lastError String?
+ createdAt DateTime @default(now())
+}
+model QuickBooksTicket {
+ hash String @id
+ phase String @default("company")
+ jobId Int?
+ customerId String?
+ error String?
+ expiresAt DateTime
+ createdAt DateTime @default(now())
+}
+model QuickBooksExport {
+ id Int @id @default(autoincrement())
+ key String @unique
+ kind String
+ number Int
+ snapshot Json
+ hash String
+ status String @default("QUEUED")
+ txnId String?
+ editSequence String?
+ error String?
+ exportedAt DateTime?
+ createdAt DateTime @default(now())
+ @@index([status,createdAt])
+}

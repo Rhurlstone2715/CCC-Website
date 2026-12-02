@@ -154,6 +154,7 @@ export const Layout: FC<LayoutProps> = ({ title, area, user, pendingCount, activ
                   <a href="/admin/catalog" aria-current={active === "catalog" ? "page" : undefined}>
                     Catalog
                   </a>
+                  <a href="/admin/quickbooks">QuickBooks</a>
                   <a href="/admin/reports" aria-current={active === "reports" ? "page" : undefined}>Reports</a>
                   <a href="/admin/assistant" aria-current={active === "assistant" ? "page" : undefined}>Assistant</a>
                   <a href="/rentals">View site</a>

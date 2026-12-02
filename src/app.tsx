@@ -1,3 +1,4 @@
+import{quickBooksAdmin,quickBooksSoap}from'./routes/quickbooks.js';
 import{trafficApi,reports}from'./routes/reports.js';
 import{recordWebBooking}from'./traffic.js';
 import{weather}from'./weather.js';
@@ -147,6 +148,8 @@ app.route("/account", account);
 app.route("/admin/catalog", adminCatalog);
 app.route("/admin/calendar", adminCalendar);
 app.route("/admin/google-calendar", googleCalendar);
+app.route("/admin/quickbooks",quickBooksAdmin);
+app.route("/api/quickbooks",quickBooksSoap);
 app.route("/admin/companies", adminCompanies);
 app.route("/admin", admin);
 

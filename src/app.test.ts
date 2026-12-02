@@ -2,6 +2,7 @@
 // Run with `npm test`; needs TEST_DATABASE_URL (see .env.example).
 // test-env must stay the first import: it points Prisma at the test database.
 import "./test-env.js";
+import{xml as qbXml,parseXml as qbParse,digest as qbDigest,collectDocuments as qbCollect}from'./quickbooks.js';
 import{queueFinalInvoice,deliverFinalInvoiceEmails,backfillInvoiceWatermarks,invoiceWideDiscount}from'./final-invoices.js';
 
 import * as webPush from "web-push";
@@ -182,7 +183,7 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
 
   beforeEach(async () => {
     signupPhone=100;
-    await prisma.$executeRawUnsafe('TRUNCATE "TrafficSeen", "TrafficMetric", "CompanyLogo", "AccountEmail", "Booking", "Session", "PasswordReset", "EmailVerification", "User", "Company", "Product", "RiggingOption", "Upload" RESTART IDENTITY CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE "QuickBooksTicket", "QuickBooksExport", "QuickBooksConnection", "TrafficSeen", "TrafficMetric", "CompanyLogo", "AccountEmail", "Booking", "Session", "PasswordReset", "EmailVerification", "User", "Company", "Product", "RiggingOption", "Upload" RESTART IDENTITY CASCADE');
     await ensureCatalogSeeded();
     await prisma.invoiceCounter.updateMany({data:{lastNumber:6906}});
     globalThis.fetch = realFetch;
@@ -2695,6 +2696,44 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     assert.equal((archived.archivedDetails as { domain: string }).domain,"a.ky");assert.equal(await prisma.company.findUnique({ where: { domain:"a.ky" } }),null);
     assert.equal((await prisma.booking.findUniqueOrThrow({ where: { id: historic.id } })).companyAccountId,company.id);
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).companyAccountId,null);
+  });
+
+  test('QuickBooks setup is admin only and SOAP refuses invalid credentials/tickets and unsafe XML',async()=>{
+    assert.equal((await app.request('/admin/quickbooks')).status,302);
+    const call=async(method:string,inner:string)=>{const r=await app.request('/api/quickbooks',{method:'POST',headers:{'content-type':'text/xml'},body:`<s:Envelope xmlns:s="urn:soap"><s:Body><${method}>${inner}</${method}></s:Body></s:Envelope>`});return {status:r.status,text:await r.text()};};
+    assert.match((await call('authenticate','<strUserName>wrong</strUserName><strPassword>wrong</strPassword>')).text,/<string>nvu<\/string>/);
+    assert.equal((await call('sendRequestXML','<ticket>invalid</ticket>')).status,401);
+    assert.equal((await app.request('/api/quickbooks',{method:'POST',body:'<!DOCTYPE foo><foo/>'})).status,200);
+  });
+  test('QuickBooks connector validates company/currency and recovers a lost acknowledgement without duplicate invoice creation',async()=>{
+    const password='test-connector-password-only',config=await prisma.quickBooksConnection.create({data:{id:1,username:'ccc-test',passwordHash:await hashPassword(password),companyName:'Cayman Crane Company',serviceItem:'Website Services',taxCode:'NON',enabledAt:new Date(0)}});
+    const booking=await prisma.booking.create({data:{customerName:'Ric',customerEmail:'ric@test.ky',requestText:'',termsText:'',signature:'Ric',initials:'R',agreedToTerms:true,paymentAck:true}});
+    const snapshot={number:524,bookingRef:'CCC-123',date:'02 Dec 2026',customerName:'Ric',company:'Paragon Builders',billingAddress:null,email:'ric@test.ky',phone:null,location:'George Town',requestedStart:'03 Dec 2026',jobDetails:null,rows:[{item:'Rental',description:'Crane',qty:'1',rate:'100.00',total:'100.00'},{item:'Loyalty',description:'Discount',qty:'',rate:'',total:'-5.00'}],discountCents:500,deliveryCents:0,pricedSubtotalCents:9500,totalCents:9500};
+    await prisma.finalInvoice.create({data:{number:6907,bookingId:booking.id,bookingVersion:booking.updatedAt,snapshot,pdf:new Uint8Array(),totalCents:9500,amountPaidCents:0,emailRecipient:snapshot.email}});
+    const call=async(method:string,args:Record<string,string>)=>{const r=await app.request('/api/quickbooks',{method:'POST',headers:{'content-type':'text/xml'},body:`<soap:Envelope xmlns:soap="urn:soap"><soap:Body><${method} xmlns="http://developer.intuit.com/">${Object.entries(args).map(([k,v])=>`<${k}>${qbXml(v)}</${k}>`).join('')}</${method}></soap:Body></soap:Envelope>`});assert.equal(r.status,200);return qbParse(await r.text());};
+    const auth=await call('authenticate',{strUserName:config.username,strPassword:password}),ticket=auth('string').first().text();assert.ok(ticket.length>20);
+    const request=async()=> (await call('sendRequestXML',{ticket} ))('sendRequestXMLResult').text();
+    const receive=async(name:string,inner:string,status='0')=>(await call('receiveResponseXML',{ticket,response:`<QBXML><QBXMLMsgsRs><${name} statusCode="${status}">${inner}</${name}></QBXMLMsgsRs></QBXML>`}))('receiveResponseXMLResult').text();
+    assert.match(await request(),/CompanyQueryRq/);await receive('CompanyQueryRs','<CompanyRet><CompanyName>Cayman Crane Company</CompanyName></CompanyRet>');
+    assert.match(await request(),/PreferencesQueryRq/);await receive('PreferencesQueryRs','<PreferencesRet><MultiCurrencyPreferences><HomeCurrencyRef><FullName>Cayman Islands Dollar</FullName></HomeCurrencyRef></MultiCurrencyPreferences></PreferencesRet>');
+    assert.match(await request(),/ItemServiceQueryRq/);await receive('ItemServiceQueryRs','<ItemServiceRet><IsActive>true</IsActive></ItemServiceRet>');assert.match(await request(),/SalesTaxCodeQueryRq/);assert.equal(await receive('SalesTaxCodeQueryRs','<SalesTaxCodeRet><IsTaxable>false</IsTaxable></SalesTaxCodeRet>'),'1');
+    assert.match(await request(),/CustomerQueryRq/);await receive('CustomerQueryRs','<CustomerRet><ListID>CUST1</ListID><CurrencyRef><FullName>KYD</FullName></CurrencyRef></CustomerRet>');
+    assert.match(await request(),/InvoiceQueryRq/);await receive('InvoiceQueryRs','','500');const add=await request();assert.match(add,/<InvoiceAddRq/);assert.match(add,/<Rate>-5.00<\/Rate>/);
+    // A network loss after QuickBooks saved the invoice must query by reference next time.
+    await call('closeConnection',{ticket});
+    const second=(await call('authenticate',{strUserName:config.username,strPassword:password}))('string').first().text();await prisma.quickBooksTicket.update({where:{hash:qbDigest(second)},data:{phase:'lookup',jobId:(await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'INVOICE-6907'}})).id,customerId:'CUST1'}});
+    const result=await call('receiveResponseXML',{ticket:second,response:'<QBXML><QBXMLMsgsRs><InvoiceQueryRs statusCode="0"><InvoiceRet><TxnID>TXN1</TxnID><EditSequence>1</EditSequence><CustomerRef><ListID>CUST1</ListID></CustomerRef><RefNumber>6907</RefNumber><Memo>CCC website INVOICE-6907 · CCC-123 · KYD</Memo><TotalAmount>95.00</TotalAmount></InvoiceRet></InvoiceQueryRs></QBXMLMsgsRs></QBXML>'});assert.equal(result('receiveResponseXMLResult').text(),'100');assert.equal((await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'INVOICE-6907'}})).status,'SYNCED');
+    await qbCollect(new Date(0));assert.equal(await prisma.quickBooksExport.count(),1);
+    await prisma.finalInvoice.update({where:{number:6907},data:{snapshot:{...snapshot,totalCents:10000}}});await qbCollect(new Date(0));assert.equal((await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'INVOICE-6907'}})).status,'REVIEW');
+  });
+  test('QuickBooks rejects wrong company files, non-KYD currency and number collisions without overwrites',async()=>{
+    await prisma.quickBooksConnection.create({data:{id:1,username:'test',passwordHash:'unused',companyName:'Cayman Crane Company',serviceItem:'Website',taxCode:'NON',enabledAt:new Date(0)}});
+    const call=async(phase:string,inner:string)=>{const token='test-'+randomUUID();await prisma.quickBooksTicket.create({data:{hash:qbDigest(token),phase,expiresAt:new Date(Date.now()+60000)}});const r=await app.request('/api/quickbooks',{method:'POST',body:`<Envelope><Body><receiveResponseXML><ticket>${token}</ticket><response>${qbXml('<QBXML><QBXMLMsgsRs><Response statusCode="0">'+inner+'</Response></QBXMLMsgsRs></QBXML>')}</response></receiveResponseXML></Body></Envelope>`});assert.match(await r.text(),/>-1</);};
+    await call('company','<CompanyRet><CompanyName>Wrong company</CompanyName></CompanyRet>');assert.match((await prisma.quickBooksConnection.findUniqueOrThrow({where:{id:1}})).lastError!,/Company name/);
+    await call('preferences','<HomeCurrencyRef><FullName>US Dollar</FullName></HomeCurrencyRef>');assert.match((await prisma.quickBooksConnection.findUniqueOrThrow({where:{id:1}})).lastError!,/KYD/);
+    const job=await prisma.quickBooksExport.create({data:{key:'INVOICE-99999',kind:'INVOICE',number:99999,snapshot:{totalCents:9500},hash:'test'}}),token='collision-'+randomUUID();await prisma.quickBooksTicket.create({data:{hash:qbDigest(token),phase:'lookup',jobId:job.id,customerId:'CUST1',expiresAt:new Date(Date.now()+60000)}});
+    const r=await app.request('/api/quickbooks',{method:'POST',body:`<Envelope><Body><receiveResponseXML><ticket>${token}</ticket><response>${qbXml('<QBXML><QBXMLMsgsRs><InvoiceQueryRs statusCode="0"><InvoiceRet><CustomerRef><ListID>OTHER</ListID></CustomerRef><RefNumber>99999</RefNumber><TotalAmount>95.00</TotalAmount><Memo>Unrelated invoice</Memo></InvoiceRet></InvoiceQueryRs></QBXMLMsgsRs></QBXML>')}</response></receiveResponseXML></Body></Envelope>`});assert.match(await r.text(),/>-1</);assert.equal((await prisma.quickBooksExport.findUniqueOrThrow({where:{id:job.id}})).status,'REVIEW');assert.equal((await prisma.quickBooksTicket.findUniqueOrThrow({where:{hash:qbDigest(token)}})).phase,'lookup');
+
   });
 
 });
