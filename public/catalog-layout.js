@@ -24,7 +24,7 @@ window.CCC_BROWSE=(()=>{
   {id:'garden',name:'Lawn & Garden Equipment',description:'Outdoor maintenance equipment',image:'/assets/categories/garden.jpg'},
   {id:'painting',name:'Painting & Wallpaper',description:'Tools for painting & decorating',image:'/assets/categories/painting.jpg'},
   {id:'power-tools',name:'Power Tools',description:'General powered jobsite tools',image:'/assets/categories/power-tools.jpg'},
-  {id:'pressure',name:'Pressure Washer',description:'Pressure cleaning equipment',image:'/assets/categories/pressure.jpg'},
+  {id:'pressure',name:'Pressure Washers',description:'Pressure cleaning equipment',image:'/assets/categories/pressure.jpg'},
   {id:'pumps',name:'Pumps',description:'Water transfer & drainage equipment',image:'/assets/categories/pumps.jpg'},
   {id:'saws',name:'Saws',description:'Cutting equipment & accessories',image:'/assets/categories/saws.jpg'},
   {id:'other',name:'Other Equipment & Tools',description:'More equipment for your jobsite',fallback:true,image:'/assets/ccc-icon-192.png'}
