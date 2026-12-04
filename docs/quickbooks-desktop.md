@@ -1,6 +1,6 @@
 # QuickBooks Desktop connector
 
-Admin setup: `/admin/quickbooks`. Website endpoint: `/api/quickbooks` (QBWC SOAP 1.1, qbXML 13). This is a one-way export of current numbered estimates and numbered invoices. Intuit Web Connector runs on the Windows computer with the Desktop company file; the website cannot install or authorize it remotely. Desktop 2023 support ended May 31, 2026; real compatibility requires a local test. No successful Windows pairing or live financial transfer has been claimed by the website setup.
+Admin setup: `/admin/quickbooks`. Website endpoint: `/api/quickbooks` (QBWC SOAP 1.1, qbXML 13). This is a one-way export of current numbered estimates, numbered invoices and optionally confirmed KYD payments. Intuit Web Connector runs on the Windows computer with the Desktop company file; the website cannot install or authorize it remotely. Use the installed Desktop 2024 company file; real compatibility requires a local test. No successful Windows pairing or live financial transfer has been claimed by the website setup.
 
 ## Pairing
 
@@ -22,7 +22,7 @@ Pairing grants write access to create customers/estimates/invoices. The .qwc fil
 - Confirmed prices are required and the signed line sum must equal the saved document total. Company, currency and non-taxable-code checks precede transaction creation.
 - Each document queues once, with a persistent checksum. QuickBooks is queried by number before an Add, even after a lost acknowledgement. A matching website marker/customer/total acknowledges the existing transaction. A conflict is marked REVIEW and is never overwritten automatically. ERROR can retry; REVIEW needs accounting/maintainer attention.
 - Website changes to a queued or synced snapshot flag REVIEW. Already-exported accounting documents are not silently edited/deleted; revised invoices have their own website numbers. Current source/hash are checked immediately before creating a transaction.
-- No ReceivePayment, deposits, receipts, journal entries, tax settings, inventory writes, or QuickBooks-to-website changes. Invoices export as receivables even if paid on the website; record/reconcile payments in QuickBooks separately to avoid duplicate deposits. Loyalty remains controlled by website admin payment confirmation.
+- Optional ReceivePayment transfers record admin-confirmed KYD receipts against the already-synced booking invoice. Payment transfers start paused and require an exact existing active KYD Bank account name. USD receipts and historical receipts without a confirmed currency remain held. No bank transfers, card charges, deposits, journal entries, tax settings, inventory writes, or QuickBooks-to-website changes. Loyalty remains controlled by website admin payment confirmation.
 - Website PDFs, emails, bookings and loyalty balances are unchanged. The connection starts absent/paused in production. No env secrets are required; use the existing PUBLIC_URL HTTPS origin.
 
 ## Validation and limitations
@@ -34,3 +34,13 @@ SOAP bodies are capped at 512 KB. Tickets are random, stored hashed, expire afte
 ## Registration troubleshooting
 
 A supplied December 2 Windows log showed a null registry key name before QBWC1022/QBWC1039, even after upgrading Web Connector. Generated QWC files now explicitly supply stable AppUniqueName and AppDisplayName values matching AppName, as supported by Intuit. The OwnerID, FileID and connector credentials remain unchanged. Download the QWC again without saving/resetting setup. This addresses the missing-name registration input; it does not establish that the separate local FileID-query XML parse error is resolved. Do not upgrade a company file or clear registry/FileID stamps as a speculative fix.
+
+## Manual payment setup
+
+Use QuickBooks Desktop 2024 with the upgraded company file. Keep the pre-upgrade backup separately; do not open the upgraded file in 2023.
+
+After verifying estimate/invoice syncing, open Admin → QuickBooks → Manual payment syncing. Enter the exact KYD Account Name (not a separate account number) and enable future KYD payments. This does not reset the connector password. Confirm each receipt’s actual currency in the booking payment form. Amounts on the website remain KYD; for a USD receipt enter the agreed KYD equivalent for the invoice balance and rewards. USD receipts are never transferred to the KYD bank and remain held pending a separately approved foreign-exchange workflow.
+
+Payments wait for an issued, synced invoice. Each booking exports one cumulative payment with a stable P-booking-ID reference. The connector queries the invoice and payment reference before creating money; retries after a lost response adopt the matching existing payment. An existing invoice payment/credit, changed source, conflicting reference or incorrect bank account holds the transfer for review. An overpayment is applied up to the invoice total and the remainder stays as an unused customer payment.
+
+This is not an incremental payment ledger: after a payment has entered the transfer queue or synced, changing its amount, currency, date, customer, or marking it unpaid requires accounting reconciliation. It never automatically creates a second receipt or refund. Payments still waiting for an invoice/currency confirmation can be corrected before transfer. Queue payment history only after reconciling prior QuickBooks receipts; confirm historical receipt currencies first. Revisions and history are not automatically overwritten. Actual QuickBooks acceptance and bank allocation must be checked on the Windows computer before wider use.

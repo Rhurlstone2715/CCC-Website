@@ -427,7 +427,8 @@ const BookingActions: FC<{ booking: Booking }> = ({ booking }) => {
       return (
         <>
           <form class="amount-form" method="post" action={action("paid")}>
-            <Field label="Amount paid (CI$)" name="amount" inputmode="decimal" required hint="Earns the customer one rewards point per CI$1." />
+            <label class="field">Currency received<select name="paymentCurrency" required><option value="KYD" selected={booking.paymentCurrency!=="USD"}>KYD</option><option value="USD" selected={booking.paymentCurrency==="USD"}>USD — accounting transfer held</option></select></label>
+            <Field label="Amount paid / KYD equivalent (CI$)" name="amount" inputmode="decimal" required hint="For USD receipts, enter the agreed KYD equivalent. USD transfers remain held until accounting setup is ready. Earns one rewards point per CI$1." />
             <button class="button primary" type="submit">
               Mark as paid
             </button>
@@ -463,7 +464,8 @@ const BookingActions: FC<{ booking: Booking }> = ({ booking }) => {
             {booking.paidAt ? ` on ${caymanDate(booking.paidAt, false)}` : null}.
           </p>
           <form class="amount-form" method="post" action={action("paid")}>
-            <Field label="Correct the amount (CI$)" name="amount" inputmode="decimal" value={centsToInput(booking.amountPaidCents)} required />
+            <label class="field">Currency received<select name="paymentCurrency" required><option value="KYD" selected={booking.paymentCurrency!=="USD"}>KYD</option><option value="USD" selected={booking.paymentCurrency==="USD"}>USD — accounting transfer held</option></select></label>
+            <Field label="Confirmed total / KYD equivalent (CI$)" name="amount" inputmode="decimal" value={centsToInput(booking.amountPaidCents)} required />
             <button class="button secondary" type="submit">
               Update amount
             </button>
@@ -728,15 +730,17 @@ admin.post("/bookings/:id{[0-9]+}/:action", async c => {
       return back("cancelled");
     case "paid": {
       if (!["APPROVED", "PAID"].includes(booking.status)) return back("bad-transition");
+      const currency = String(body.paymentCurrency || "KYD");
+      if (!["KYD", "USD"].includes(currency)) return back("bad-amount");
       const cents = parseAmount(body.amount);
       if (cents === null) return back("bad-amount");
-      await update({ status: "PAID", amountPaidCents: cents, paidAt: booking.paidAt ?? new Date() });
+      await update({ status: "PAID", amountPaidCents: cents, paymentCurrency: currency, paidAt: booking.paidAt ?? new Date() });
       await deliverReceiptEmails();
       return back("paid");
     }
     case "reopen":
       if (booking.status === "PAID") {
-        await update({ status: "APPROVED", amountPaidCents: null, paidAt: null });
+        await update({ status: "APPROVED", amountPaidCents: null, paymentCurrency: null, paidAt: null });
         return back("unpaid");
       }
       if (!["DECLINED", "CANCELLED"].includes(booking.status)) return back("bad-transition");

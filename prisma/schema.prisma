@@ -135,6 +135,7 @@ model Booking {
   contractSentAt  DateTime?
   paidAt          DateTime?
   amountPaidCents Int?
+  paymentCurrency String? // Actual receipt currency; null requires confirmation before accounting export.
   // Structured copy of the checkout, sent alongside requestText.
   phone           String?
   company         String?
@@ -514,6 +515,8 @@ model QuickBooksConnection {
  companyName String
  companyFile String?
  serviceItem String
+ depositAccount String?
+ paymentsEnabledAt DateTime?
  taxCode String
  enabledAt DateTime?
  lastConnectedAt DateTime?

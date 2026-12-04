@@ -2,6 +2,7 @@
 // Run with `npm test`; needs TEST_DATABASE_URL (see .env.example).
 // test-env must stay the first import: it points Prisma at the test database.
 import "./test-env.js";
+import{collectPayments,paymentRequest,paymentResponse,makePaymentSnapshot,paymentAddXml}from'./quickbooks-payments.js';
 import{xml as qbXml,parseXml as qbParse,digest as qbDigest,collectDocuments as qbCollect}from'./quickbooks.js';
 import{queueFinalInvoice,deliverFinalInvoiceEmails,backfillInvoiceWatermarks,invoiceWideDiscount}from'./final-invoices.js';
 
@@ -2698,6 +2699,41 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).companyAccountId,null);
   });
 
+  test('Manual payment export waits for invoice, holds USD, validates bank and recovers acknowledgement without duplicate cash',async()=>{
+    await prisma.quickBooksConnection.create({data:{id:1,username:'payments',passwordHash:'unused',companyName:'Cayman Crane Company',serviceItem:'Website',taxCode:'NON',enabledAt:new Date(0),paymentsEnabledAt:new Date(0),depositAccount:'Test KYD Bank'}});
+    const base={customerName:'Ric',customerEmail:'ric@test.ky',company:'Paragon Builders',requestText:'',termsText:'',signature:'Ric',initials:'R',agreedToTerms:true,paymentAck:true,status:'PAID' as const,amountPaidCents:9500,paidAt:new Date(),paymentCurrency:'KYD'};
+    const b=await prisma.booking.create({data:base});
+    const usd=await prisma.booking.create({data:{...base,paymentCurrency:'USD'}});
+    const legacy=await prisma.booking.create({data:{...base,paymentCurrency:null}});
+    await collectPayments();
+    const get=()=>prisma.quickBooksExport.findUniqueOrThrow({where:{key:'PAYMENT-'+b.id}});
+    assert.equal((await get()).status,'WAITING');
+    assert.match((await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'PAYMENT-'+usd.id}})).error!,/USD receipt held/);
+    assert.match((await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'PAYMENT-'+legacy.id}})).error!,/Confirm the actual/);
+    const snapshot={...makePaymentSnapshot(b,'Test KYD Bank',null),number:6907};
+    await prisma.finalInvoice.create({data:{number:6907,bookingId:b.id,bookingVersion:b.updatedAt,snapshot,pdf:new Uint8Array(),totalCents:9500,amountPaidCents:9500,emailRecipient:b.customerEmail}});
+    await prisma.quickBooksExport.create({data:{key:'INVOICE-6907',kind:'INVOICE',number:6907,snapshot,hash:qbDigest(JSON.stringify((await prisma.finalInvoice.findUniqueOrThrow({where:{number:6907}})).snapshot)),status:'SYNCED',txnId:'INV1'}});
+    await collectPayments();const job=await get();assert.equal(job.status,'QUEUED');
+    let ticket=await prisma.quickBooksTicket.create({data:{hash:'payment-test',phase:'customer',jobId:job.id,expiresAt:new Date(Date.now()+60000)}});
+    const raw=(inner:string)=>'<QBXML><QBXMLMsgsRs><Response statusCode="0">'+inner+'</Response></QBXMLMsgsRs></QBXML>';
+    const invoice=(balance='95.00')=>raw('<InvoiceRet><TxnID>INV1</TxnID><RefNumber>6907</RefNumber><Memo>CCC website INVOICE-6907 · test</Memo><TotalAmount>95.00</TotalAmount><BalanceRemaining>'+balance+'</BalanceRemaining><CustomerRef><ListID>C1</ListID><FullName>Paragon Builders</FullName></CustomerRef></InvoiceRet>');
+    const step=async(response:string)=>{await paymentResponse(job,ticket,response);ticket=await prisma.quickBooksTicket.findUniqueOrThrow({where:{hash:ticket.hash}});};
+    assert.match(await paymentRequest(job,ticket),/InvoiceQueryRq/);await step(invoice());
+    assert.match(await paymentRequest(job,ticket),/ReceivePaymentQueryRq/);await step(raw(''));
+    await assert.rejects(()=>step(invoice('90.00')),/already has a payment or credit/);assert.equal((await get()).status,'REVIEW');
+    await prisma.quickBooksExport.update({where:{id:job.id},data:{status:'QUEUED',error:null}});await step(invoice());
+    assert.match(await paymentRequest(job,ticket),/AccountQueryRq/);
+    await assert.rejects(()=>step(raw('<AccountRet><FullName>Test KYD Bank</FullName><AccountType>Bank</AccountType><IsActive>true</IsActive><CurrencyRef><FullName>USD</FullName></CurrencyRef></AccountRet>')),/active KYD bank/);
+    await prisma.quickBooksExport.update({where:{id:job.id},data:{status:'QUEUED',error:null}});
+    await step(raw('<AccountRet><FullName>Test KYD Bank</FullName><AccountType>Bank</AccountType><IsActive>true</IsActive><CurrencyRef><FullName>KYD</FullName></CurrencyRef></AccountRet>'));
+    const xml=await paymentRequest(job,ticket);assert.match(xml,/<TotalAmount>95.00/);assert.match(xml,/<TxnID>INV1/);
+    // Simulate a lost Add response, then a new session finding the same saved payment.
+    ticket=await prisma.quickBooksTicket.update({where:{hash:ticket.hash},data:{phase:'payment-lookup'}});
+    await step(raw('<ReceivePaymentRet><TxnID>PAY1</TxnID><CustomerRef><ListID>C1</ListID></CustomerRef><RefNumber>P'+b.id+'</RefNumber><Memo>CCC website PAYMENT-'+b.id+' · test</Memo><TotalAmount>95.00</TotalAmount><DepositToAccountRef><FullName>Test KYD Bank</FullName></DepositToAccountRef><UnusedPayment>0.00</UnusedPayment><AppliedToTxnRet><TxnID>INV1</TxnID><Amount>95.00</Amount></AppliedToTxnRet></ReceivePaymentRet>'));
+    assert.equal((await get()).status,'SYNCED');await collectPayments();assert.equal(await prisma.quickBooksExport.count({where:{key:job.key}}),1);
+    await prisma.booking.update({where:{id:b.id},data:{amountPaidCents:10000}});await collectPayments();assert.equal((await get()).status,'REVIEW');
+    assert.throws(()=>paymentAddXml({...job,snapshot:makePaymentSnapshot(usd,'Test KYD Bank',{number:6907,totalCents:9500})} as any,'C1','INV1'),/Only confirmed KYD/);
+  });
   test('QuickBooks setup is admin only and SOAP refuses invalid credentials/tickets and unsafe XML',async()=>{
     assert.equal((await app.request('/admin/quickbooks')).status,302);
     const probe=await app.request('/api/quickbooks');assert.equal(probe.status,200);assert.match(await probe.text(),/QuickBooks Desktop Connector/);assert.equal((await app.request('/api/quickbooks',{method:'HEAD'})).status,200);
