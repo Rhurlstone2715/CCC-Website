@@ -26,7 +26,7 @@ export function documentXml(job:Pick<QuickBooksExport,'kind'|'number'|'snapshot'
 export async function collectDocuments(since:Date){
  for(const kind of ['ESTIMATE','INVOICE']as const){let cursor=0;for(;;){
  const select={number:true,snapshot:true,totalCents:true}as const;
- const docs=kind==='ESTIMATE'?await prisma.estimate.findMany({where:{createdAt:{gte:since},number:{gt:cursor}},orderBy:{number:'asc'},take:100,select}):await prisma.finalInvoice.findMany({where:{createdAt:{gte:since},supersededAt:null,number:{gt:cursor}},orderBy:{number:'asc'},take:100,select});
+ const docs=kind==='ESTIMATE'?await prisma.estimate.findMany({where:{legacyNumber:null,booking:{quickBooksExcluded:false},createdAt:{gte:since},number:{gt:cursor}},orderBy:{number:'asc'},take:100,select}):await prisma.finalInvoice.findMany({where:{legacyNumber:null,booking:{quickBooksExcluded:false},createdAt:{gte:since},supersededAt:null,number:{gt:cursor}},orderBy:{number:'asc'},take:100,select});
  if(!docs.length)break;cursor=docs.at(-1)!.number;for(const d of docs){
   const key=`${kind}-${d.number}`,hash=digest(JSON.stringify(d.snapshot)),old=await prisma.quickBooksExport.findUnique({where:{key}});if(old?.hash===hash)continue;
   if(old){await prisma.quickBooksExport.update({where:{key},data:{status:'REVIEW',error:'Website document changed. Review the existing QuickBooks transaction before making adjustments.'}});continue;}

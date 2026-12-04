@@ -1,3 +1,4 @@
+import {documentNumber} from '../document-numbers.js';
 import{estimateSnapshot,renderEstimatePdf}from'../estimates.js';
 import {Hono} from 'hono';
 import {type AppEnv,requireAdmin} from '../auth.js';
@@ -19,18 +20,18 @@ async function documentFor(bookingId:number,kind:string){
  }
  if(kind==='estimate'){
   const e=await prisma.estimate.findUnique({where:{bookingId}});
-  return e?{title:`Estimate #${e.number}`,pdf:e.pdf,mark:'estimate' as const,download:`/account/bookings/${bookingId}/estimate.pdf`}:null;
+  return e?{title:`Estimate #${documentNumber(e)}`,pdf:e.pdf,mark:'estimate' as const,download:`/account/bookings/${bookingId}/estimate.pdf`}:null;
  }
  if(kind==='receipt'){
   const r=await prisma.paymentReceipt.findFirst({where:{bookingId,supersededAt:null,booking:{status:'PAID'}},orderBy:{id:'desc'}});
   return r?{title:`Paid receipt R-${String(r.id).padStart(6,'0')}`,pdf:r.pdf,mark:'paid' as const,download:`/account/bookings/${bookingId}/receipt.pdf`}:null;
  }
  const invoice=/^invoice-(\d+)$/.exec(kind);
- if(invoice){const i=await prisma.finalInvoice.findFirst({where:{bookingId,id:Number(invoice[1])}});return i?{title:`Invoice #${i.number}`,pdf:i.pdf,mark:'invoice' as const,download:`/account/bookings/${bookingId}/invoices/${i.id}.pdf`}:null;}
- const archive=/^estimate-(\d+)$/.exec(kind);
+ if(invoice){const i=await prisma.finalInvoice.findFirst({where:{bookingId,id:Number(invoice[1])}});return i?{title:`Invoice #${documentNumber(i)}`,pdf:i.pdf,mark:'invoice' as const,download:`/account/bookings/${bookingId}/invoices/${i.id}.pdf`}:null;}
+ const archive=/^estimate-(-?\d+)$/.exec(kind);
  if(archive){
-  const e=await prisma.estimateArchive.findFirst({where:{bookingId,number:Number(archive[1])}});
-  return e?{title:`Previous estimate #${e.number}`,pdf:e.pdf,mark:'estimate' as const,download:`/admin/bookings/${bookingId}/estimates/${e.number}.pdf`}:null;
+  const e=await prisma.estimateArchive.findFirst({where:{bookingId,OR:[{number:Number(archive[1])},{legacyNumber:Number(archive[1])}]}});
+  return e?{title:`Previous estimate #${documentNumber(e)}`,pdf:e.pdf,mark:'estimate' as const,download:`/admin/bookings/${bookingId}/estimates/${e.number}.pdf`}:null;
  }
  return null;
 }

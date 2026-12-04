@@ -1,3 +1,4 @@
+import {documentNumber} from './document-numbers.js';
 import{invoiceWideDiscount}from'./final-invoices.js';
 import {watermarkPdf} from './pdf-watermarks.js';
 import {randomUUID} from 'node:crypto';
@@ -13,7 +14,7 @@ export async function queuePaidReceipt(tx:Prisma.TransactionClient,b:Booking){
  const snapshot=invoiceWideDiscount(estimate.snapshot as unknown as EstimateSnapshot);
  await syncIssuedInvoicePayment(tx,b);
  const existing=await tx.paymentReceipt.findFirst({where:{bookingId:b.id,supersededAt:null},orderBy:{id:'desc'}});
- if(existing&&existing.amountPaidCents===b.amountPaidCents&&existing.paidAt.getTime()===b.paidAt.getTime()&&(existing.snapshot as unknown as EstimateSnapshot).number===estimate.number&&(existing.snapshot as unknown as EstimateSnapshot).totalCents===snapshot.totalCents)return existing;
+ if(existing&&existing.amountPaidCents===b.amountPaidCents&&existing.paidAt.getTime()===b.paidAt.getTime()&&(existing.snapshot as unknown as EstimateSnapshot).number===documentNumber(estimate)&&(existing.snapshot as unknown as EstimateSnapshot).totalCents===snapshot.totalCents)return existing;
  const key=`${b.id}:${randomUUID()}`;
  await tx.paymentReceipt.updateMany({where:{bookingId:b.id,supersededAt:null},data:{supersededAt:new Date()}});
  const saved=await tx.paymentReceipt.create({data:{bookingId:b.id,key,amountPaidCents:b.amountPaidCents,paidAt:b.paidAt,snapshot:snapshot as unknown as Prisma.InputJsonValue,pdf:new Uint8Array(),emailRecipient:b.customerEmail}});
@@ -38,10 +39,10 @@ export async function deliverReceiptEmails(){
 export function startReceiptEmailDelivery(){void deliverReceiptEmails();return setInterval(()=>void deliverReceiptEmails(),30000).unref();}
 
 export async function syncIssuedInvoicePayment(tx:Prisma.TransactionClient,b:Booking){
- const invoice=await tx.finalInvoice.findFirst({where:{bookingId:b.id,supersededAt:null},orderBy:{number:'desc'}});if(!invoice)return;
+ const invoice=await tx.finalInvoice.findFirst({where:{bookingId:b.id,supersededAt:null},orderBy:{id:'desc'}});if(!invoice)return;
  const paid=b.status==='PAID'?(b.amountPaidCents??0):0;if(invoice.amountPaidCents===paid)return;
  const snapshot=invoiceWideDiscount(invoice.snapshot as unknown as EstimateSnapshot);
- const pdf=await renderEstimatePdf(snapshot,false,undefined,{number:String(invoice.number),amountPaidCents:paid});
+ const pdf=await renderEstimatePdf(snapshot,false,undefined,{number:String(documentNumber(invoice)),amountPaidCents:paid});
  await tx.finalInvoice.update({where:{id:invoice.id},data:{amountPaidCents:paid,totalCents:snapshot.totalCents??invoice.totalCents,snapshot:snapshot as unknown as Prisma.InputJsonValue,pdf:new Uint8Array(pdf)}});
 }
 export async function refreshPaidDocumentBalances(){

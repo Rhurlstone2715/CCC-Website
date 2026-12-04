@@ -17,12 +17,12 @@ export async function collectPayments(since?:Date){
  const config=await prisma.quickBooksConnection.findUnique({where:{id:1}});if(!config?.paymentsEnabledAt||!config.depositAccount)return;
  const cutoff=since??config.paymentsEnabledAt;
  const existing=await prisma.quickBooksExport.findMany({where:{kind:'PAYMENT'},select:{number:true}});let cursor=0;
- for(;;){const bookings=await prisma.booking.findMany({where:{id:{gt:cursor},OR:[{status:'PAID',paidAt:{gte:cutoff}},{id:{in:existing.map(e=>e.number)}}]},orderBy:{id:'asc'},take:100});if(!bookings.length)break;cursor=bookings.at(-1)!.id;
+ for(;;){const bookings=await prisma.booking.findMany({where:{quickBooksExcluded:false,id:{gt:cursor},OR:[{status:'PAID',paidAt:{gte:cutoff}},{id:{in:existing.map(e=>e.number)}}]},orderBy:{id:'asc'},take:100});if(!bookings.length)break;cursor=bookings.at(-1)!.id;
   for(const b of bookings){const key='PAYMENT-'+b.id,old=await prisma.quickBooksExport.findUnique({where:{key}}),oldSnapshot=old?.snapshot as unknown as PaymentSnapshot|undefined;
    if(b.status!=='PAID'||!b.paidAt||!b.amountPaidCents||b.amountPaidCents<0){if(old)await prisma.quickBooksExport.update({where:{key},data:{status:'REVIEW',error:'Website payment was removed or changed. Reconcile the QuickBooks payment manually; no automatic refund or deletion.'}});continue;}
    if(oldSnapshot&&old?.status!=='WAITING'&&oldSnapshot.payment.sourceHash!==paymentSourceHash(b)){await prisma.quickBooksExport.update({where:{key},data:{status:'REVIEW',error:'Confirmed payment amount, date or customer changed. Reconcile the existing QuickBooks payment before further transfers.'}});continue;}
    if(old&&old.status!=='WAITING')continue;
-   const invoice=await prisma.finalInvoice.findFirst({where:{bookingId:b.id,supersededAt:null},orderBy:{number:'desc'},select:{number:true,totalCents:true}});
+   const invoice=await prisma.finalInvoice.findFirst({where:{bookingId:b.id,supersededAt:null,legacyNumber:null},orderBy:{id:'desc'},select:{number:true,totalCents:true}});
    const linked=invoice?await prisma.quickBooksExport.findUnique({where:{key:'INVOICE-'+invoice.number}}):null;
    const ready=b.paymentCurrency==='KYD'&&Boolean(invoice&&linked?.status==='SYNCED'&&linked.txnId);
    const snapshot=makePaymentSnapshot(b,oldSnapshot?.payment.depositAccount||config.depositAccount,invoice),data={snapshot:snapshot as unknown as Prisma.InputJsonValue,hash:digest(JSON.stringify(snapshot)),status:ready?'QUEUED':'WAITING',error:ready?null:b.paymentCurrency==='USD'?'USD receipt held until the foreign-exchange accounting workflow is configured.':b.paymentCurrency!=='KYD'?'Confirm the actual receipt currency in the booking before syncing this payment.':'Waiting for this booking’s invoice to be issued and synced.'};
@@ -35,10 +35,11 @@ async function source(job:QuickBooksExport){
  const s=job.snapshot as unknown as PaymentSnapshot,p=s.payment;
  if(p?.currency!=='KYD')await review(job,'Only confirmed KYD receipts can transfer. USD and unconfirmed currencies remain held.');
  if(!p||!Number.isSafeInteger(s.totalCents)||s.totalCents!<=0||!p.invoiceKey||p.invoiceTotalCents===null||!p.depositAccount)throw Error('Payment is missing its invoice or bank account.');
- const booking=await prisma.booking.findUnique({where:{id:p.bookingId}});if(!booking||paymentSourceHash(booking)!==p.sourceHash)await review(job,'Website payment changed. Review the accounting entry before transferring.');
+ const booking=await prisma.booking.findUnique({where:{id:p.bookingId}});if(booking?.quickBooksExcluded)await review(job,'Legacy booking is excluded from QuickBooks payment imports.');
+ if(!booking||paymentSourceHash(booking)!==p.sourceHash)await review(job,'Website payment changed. Review the accounting entry before transferring.');
  const linked=await prisma.quickBooksExport.findUnique({where:{key:p.invoiceKey}});if(!linked?.txnId||linked.status!=='SYNCED')await review(job,'Linked invoice needs review before payment can be synced.');if(!linked)throw Error('Linked invoice is unavailable.');
- const invoice=await prisma.finalInvoice.findUnique({where:{number:linked.number},select:{bookingId:true,snapshot:true,supersededAt:true,totalCents:true}});
- if(!invoice||invoice.supersededAt||invoice.bookingId!==p.bookingId||invoice.totalCents!==p.invoiceTotalCents||digest(JSON.stringify(invoice.snapshot))!==linked.hash)await review(job,'Linked invoice was replaced or changed. Review payment allocation first.');
+ const invoice=await prisma.finalInvoice.findUnique({where:{number:linked.number},select:{bookingId:true,snapshot:true,supersededAt:true,totalCents:true,legacyNumber:true}});
+ if(!invoice||invoice.legacyNumber!==null||invoice.supersededAt||invoice.bookingId!==p.bookingId||invoice.totalCents!==p.invoiceTotalCents||digest(JSON.stringify(invoice.snapshot))!==linked.hash)await review(job,'Linked invoice was replaced or changed. Review payment allocation first.');
  return{s,p,linked};
 }
 export function paymentAddXml(job:QuickBooksExport,customerId:string,invoiceTxnId:string){

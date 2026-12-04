@@ -1,3 +1,4 @@
+import {documentNumber} from './document-numbers.js';
 import {lockInventory} from "./availability.js";
 // Explicitly gated maintenance for the customer-authorized J&R document correction.
 import {prisma} from './db.js';
@@ -10,7 +11,7 @@ export async function inspectJRDocuments(){
 async function inspectLatestParagon(){
  const b=await prisma.booking.findFirst({where:{OR:[{company:{contains:'paragon',mode:'insensitive'}},{companyAccount:{name:{contains:'paragon',mode:'insensitive'}}},{user:{company:{contains:'paragon',mode:'insensitive'}}}]},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{id:true,status:true,discountPercent:true,amountPaidCents:true,estimate:{select:{number:true,totalCents:true,snapshot:true}},paymentReceipts:{where:{supersededAt:null},orderBy:{id:'desc'},take:1,select:{id:true,amountPaidCents:true,snapshot:true}},finalInvoices:{orderBy:{id:'desc'},take:1,select:{number:true,totalCents:true,amountPaidCents:true,emailSentAt:true}}}});
  if(!b)return{found:false};const e=b.estimate?.snapshot as unknown as EstimateSnapshot|undefined;
- return{bookingId:b.id,status:b.status,discountPercent:b.discountPercent,confirmedPaidCents:b.amountPaidCents,estimate:b.estimate?{number:b.estimate.number,totalCents:b.estimate.totalCents,discountCents:e?.discountCents,deliveryCents:e?.deliveryCents}:null,receipt:b.paymentReceipts.map(r=>({id:r.id,totalCents:(r.snapshot as unknown as EstimateSnapshot).totalCents,paidCents:r.amountPaidCents})),invoice:b.finalInvoices};
+ return{bookingId:b.id,status:b.status,discountPercent:b.discountPercent,confirmedPaidCents:b.amountPaidCents,estimate:b.estimate?{number:documentNumber(b.estimate),totalCents:b.estimate.totalCents,discountCents:e?.discountCents,deliveryCents:e?.deliveryCents}:null,receipt:b.paymentReceipts.map(r=>({id:r.id,totalCents:(r.snapshot as unknown as EstimateSnapshot).totalCents,paidCents:r.amountPaidCents})),invoice:b.finalInvoices};
 }
 export async function runConfiguredDocumentCorrection(){
  const raw=process.env.BOOKING_DOCUMENT_CORRECTION;if(!raw)return;
@@ -34,14 +35,14 @@ export async function correctJRDocuments(target:CorrectionTarget){
   if(![b.company,b.companyAccount?.name,b.user?.company].some(n=>n&&companyNameKey(n).includes('jrconstruction')))throw Error('Company mismatch.');
   const estimate=await tx.estimate.findUniqueOrThrow({where:{bookingId:b.id}});
   const receipt=await tx.paymentReceipt.findUniqueOrThrow({where:{id:target.receiptId}});
-  if(estimate.number!==target.estimateNumber||receipt.bookingId!==b.id||receipt.supersededAt||b.status!=='PAID'||b.amountPaidCents!==221500||receipt.amountPaidCents!==221500)throw Error('Document or confirmed payment mismatch.');
+  if(documentNumber(estimate)!==target.estimateNumber||receipt.bookingId!==b.id||receipt.supersededAt||b.status!=='PAID'||b.amountPaidCents!==221500||receipt.amountPaidCents!==221500)throw Error('Document or confirmed payment mismatch.');
   const before=estimate.snapshot as unknown as EstimateSnapshot;
   if(before.discountCents===11500&&before.totalCents===221500&&(receipt.snapshot as unknown as EstimateSnapshot).totalCents===221500)return{status:'already-correct',bookingId:b.id,estimateNumber:estimate.number,receiptId:receipt.id,discountCents:11500,totalCents:221500,amountPaidCents:b.amountPaidCents};
   if(before.discountCents!==target.expectedDiscountCents||before.totalCents!==target.expectedTotalCents||before.totalCents+before.discountCents!==233000||before.deliveryCents!==25000||b.discountPercent!==5)throw Error('Booking changed or totals do not match the authorized correction.');
   const snapshot:EstimateSnapshot={...before,discountCents:11500,pricedSubtotalCents:before.pricedSubtotalCents+before.discountCents-11500,totalCents:221500,rows:before.rows.filter(r=>r.item!=='Loyalty').concat({item:'Loyalty',description:'Silver discount — admin-approved amount',qty:'',rate:'',total:'-115.00'})};
   const estimatePdf=await renderEstimatePdf(snapshot);
   const receiptPdf=await renderEstimatePdf(snapshot,false,{number:receiptNumber(receipt.id),amountPaidCents:receipt.amountPaidCents,paidDate:receipt.createdAt.toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'})});
-  await tx.estimateArchive.upsert({where:{number:estimate.number},update:{},create:{number:estimate.number,bookingId:b.id,snapshot:estimate.snapshot as Prisma.InputJsonValue,totalCents:estimate.totalCents,pdf:estimate.pdf,emailRecipient:estimate.emailRecipient,originalCreatedAt:estimate.createdAt}});
+  await tx.estimateArchive.upsert({where:{number:estimate.number},update:{},create:{number:estimate.number,legacyNumber:estimate.legacyNumber,bookingId:b.id,snapshot:estimate.snapshot as Prisma.InputJsonValue,totalCents:estimate.totalCents,pdf:estimate.pdf,emailRecipient:estimate.emailRecipient,originalCreatedAt:estimate.createdAt}});
   const note='Admin-authorized J&R document correction: Silver discount KYD $115.00, booking total KYD $2,215.00. Existing confirmed payment KYD $2,215.00 and document numbers preserved. No email resend requested.';
   const changed=await tx.booking.update({where:{id:b.id},data:{loyaltyDiscountOverrideCents:11500,estimateCents:snapshot.pricedSubtotalCents,adminNote:[b.adminNote,note].filter(Boolean).join('\n')}});
   await tx.estimate.update({where:{number:estimate.number},data:{snapshot:snapshot as unknown as Prisma.InputJsonValue,totalCents:221500,pdf:new Uint8Array(estimatePdf)}});

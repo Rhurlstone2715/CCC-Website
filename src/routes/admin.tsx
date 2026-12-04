@@ -1,3 +1,4 @@
+import {documentNumber} from '../document-numbers.js';
 import{queueFinalInvoice,deliverFinalInvoiceEmails,invoiceNumber}from'../final-invoices.js';
 import {randomUUID} from 'node:crypto';
 import {CREW_NAMES,areaEta,etaTime,notifyEnRoute} from '../en-route.js';
@@ -34,6 +35,7 @@ const NOTICES: Record<string, { tone: "success" | "error" | "info"; text: string
   "enroute-failed": {tone:"error",text:"The email did not send. Retry the saved notification below."},
   "enroute-invalid": {tone:"error",text:"Choose different crew members for each role and enter a valid ETA window (1–240 minutes) when no area default exists."},
   "enroute-unconfigured": {tone:"error",text:"Customer email delivery is not configured."},
+  "legacy-booking": {tone:"info",text:"This historical booking is already recorded in QuickBooks. Its saved invoice/reference is preserved; it does not issue a new invoice in the current sequence."},
   "estimate-details-required": {tone:"error",text:"Edit this estimate and add the requested date, whole-hour time and delivery details before accepting it as a booking."},
   "estimate-created-silent": {tone:"success",text:"Estimate and prospective customer saved without email. Review the PDF, then use Send saved estimate when ready."},
   "estimate-sent": {tone:"success",text:"Estimate email delivery requested. The send status is shown beside the saved PDF."},
@@ -498,7 +500,7 @@ admin.get("/bookings/:id{[0-9]+}", async c => {
   ]);
   const notice = noticeFrom(c);
   const ref = bookingRef(booking.id);
-  const invoices=await prisma.finalInvoice.findMany({where:{bookingId:booking.id},orderBy:{id:"desc"},select:{id:true,number:true,createdAt:true,emailSentAt:true,supersededAt:true,bookingVersion:true}});
+  const invoices=await prisma.finalInvoice.findMany({where:{bookingId:booking.id},orderBy:{id:"desc"},select:{id:true,number:true,legacyNumber:true,createdAt:true,emailSentAt:true,supersededAt:true,bookingVersion:true}});
   const dispatches=await prisma.enRouteNotification.findMany({where:{bookingId:booking.id},orderBy:{createdAt:'desc'},take:10});
   const travel=areaEta(booking.area);
   const reminderLines=weeklyMonthlyLines(booking.items);
@@ -576,10 +578,10 @@ admin.get("/bookings/:id{[0-9]+}", async c => {
               </form>
             ) : null}
           </section>
-          <section class="card"><h2>Invoice</h2><p>When the service or rental is completed, review the actual duration, equipment, quantities, rates and charges before sending.</p><a class="button secondary" href={`/admin/bookings/${booking.id}/edit`}>Edit booking before invoicing</a> <a class="button secondary" href={`/admin/bookings/${booking.id}/documents/invoice-preview`}>Preview invoice</a>
-            {['APPROVED','PAID'].includes(booking.status)?<form method="post" action={`/admin/bookings/${booking.id}/final-invoice`} data-confirm="Confirm this rental/service is completed and email the invoice using the current booking details?"><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/><button type="submit" class="button primary">Send Invoice</button></form>:<p>Approve the booking before issuing a invoice.</p>}
+          <section class="card"><h2>Invoice</h2>{booking.quickBooksExcluded?<p class="notice info">Legacy booking — excluded from QuickBooks import.{booking.quickBooksInvoiceNumber?` Recorded QuickBooks invoice #${booking.quickBooksInvoiceNumber}.`:null}</p>:null}<p>When the service or rental is completed, review the actual duration, equipment, quantities, rates and charges before sending.</p><a class="button secondary" href={`/admin/bookings/${booking.id}/edit`}>Edit booking before invoicing</a> <a class="button secondary" href={`/admin/bookings/${booking.id}/documents/invoice-preview`}>Preview invoice</a>
+            {booking.quickBooksExcluded?<p>Use the saved historical invoice below; this booking does not issue a new invoice number.</p>:['APPROVED','PAID'].includes(booking.status)?<form method="post" action={`/admin/bookings/${booking.id}/final-invoice`} data-confirm="Confirm this rental/service is completed and email the invoice using the current booking details?"><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/><button type="submit" class="button primary">Send Invoice</button></form>:<p>Approve the booking before issuing a invoice.</p>}
             {!customerEmailsEnabled()?<p class="notice info">Customer email delivery is not configured; invoices will be saved for delivery once configured.</p>:null}
-            {invoices.length?<ul>{invoices.map(i=><li><a href={`/admin/bookings/${booking.id}/documents/invoice-${i.id}`}>Invoice {invoiceNumber(i.number)}</a> · {caymanDate(i.createdAt)} · {i.emailSentAt?'Emailed':i.supersededAt?'Superseded — not sent':'Queued for email'}{i.bookingVersion.getTime()!==booking.updatedAt.getTime()?' · Earlier booking version':''}</li>)}</ul>:null}
+            {invoices.length?<ul>{invoices.map(i=><li><a href={`/admin/bookings/${booking.id}/documents/invoice-${i.id}`}>{i.legacyNumber!==null?"Legacy invoice":"Invoice"} {invoiceNumber(documentNumber(i))}</a> · {caymanDate(i.createdAt)} · {i.emailSentAt?'Emailed':i.supersededAt?'Superseded — not sent':'Queued for email'}{i.bookingVersion.getTime()!==booking.updatedAt.getTime()?' · Earlier booking version':''}</li>)}</ul>:null}
           </section>
           <section class="card">
             <h2>Equipment en route</h2>
@@ -631,7 +633,7 @@ admin.get("/bookings/:id{[0-9]+}", async c => {
             ) : null}
           </section>
           {booking.status==='PAID'&&booking.paymentReceipts.length?<p><a class="button secondary" href={`/admin/bookings/${booking.id}/documents/receipt`}>View paid receipt PDF</a></p>:null}
-          {booking.estimate ? <section class="card"><h2>Customer estimate #{booking.estimate.number}</h2><p>{booking.estimate.totalCents === null ? "Total awaits manual pricing confirmation." : `Estimated total including delivery: ${money(booking.estimate.totalCents)}`}</p><a class="button secondary small" href={`/admin/bookings/${booking.id}/documents/estimate`}>View estimate PDF</a>{booking.status==='QUOTED'&&!booking.estimate.emailSentAt?<form method="post" action={`/admin/bookings/${booking.id}/send-estimate`}><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/><button type="submit" class="button primary small">Send saved estimate</button></form>:null}<p class="hint">{booking.estimate.emailSuppressed ? "Saved without emailing the customer. No estimate email is queued." : booking.estimate.emailSentAt ? `Emailed ${caymanDate(booking.estimate.emailSentAt)}.` : "Email copy queued. The PDF is available to download now."}</p></section> : null}
+          {booking.estimate ? <section class="card"><h2>{booking.estimate.legacyNumber!==null?"Legacy estimate":"Customer estimate"} #{documentNumber(booking.estimate)}</h2><p>{booking.estimate.totalCents === null ? "Total awaits manual pricing confirmation." : `Estimated total including delivery: ${money(booking.estimate.totalCents)}`}</p><a class="button secondary small" href={`/admin/bookings/${booking.id}/documents/estimate`}>View estimate PDF</a>{booking.status==='QUOTED'&&!booking.estimate.emailSentAt?<form method="post" action={`/admin/bookings/${booking.id}/send-estimate`}><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/><button type="submit" class="button primary small">Send saved estimate</button></form>:null}<p class="hint">{booking.estimate.emailSuppressed ? "Saved without emailing the customer. No estimate email is queued." : booking.estimate.emailSentAt ? `Emailed ${caymanDate(booking.estimate.emailSentAt)}.` : "Email copy queued. The PDF is available to download now."}</p></section> : null}
           <section class="card" id="payment-proofs">
             <h2>Proof of payment</h2>
             <PaymentProofSection bookingId={booking.id} proofs={booking.paymentProofs} />

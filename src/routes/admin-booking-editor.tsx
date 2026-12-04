@@ -1,3 +1,4 @@
+import {documentNumber} from '../document-numbers.js';
 import{claimGuestBookings}from'../guest-booking-claims.js';
 import {CREW_SERVICE_IDS} from "../staff-services.js";
 import {loyaltyDiscountCents} from "../loyalty-tiers.js";
@@ -30,7 +31,7 @@ async function editor(c:Context<AppEnv>,booking:Booking|null,values:Record<strin
  const [users,products,options,archives,revisions]=await Promise.all([
   prisma.user.findMany({where:quote?{role:'CUSTOMER',emailVerifiedAt:{not:null}}:{},orderBy:{name:'asc'},select:{id:true,name:true,email:true,phone:true,billingAddress:true,company:true}}),
   prisma.product.findMany({orderBy:{sortOrder:'asc'}}),prisma.riggingOption.findMany(),
-  booking?prisma.estimateArchive.findMany({where:{bookingId:booking.id},orderBy:{number:'desc'},select:{number:true,archivedAt:true}}):[],
+  booking?prisma.estimateArchive.findMany({where:{bookingId:booking.id},orderBy:{archivedAt:'desc'},select:{number:true,legacyNumber:true,archivedAt:true}}):[],
   booking?prisma.bookingRevision.findMany({where:{bookingId:booking.id},orderBy:{createdAt:'desc'},take:15,select:{actorName:true,reason:true,createdAt:true}}):[]
  ]);
  const prospects=await prisma.booking.findMany({where:{userId:null,adminEditedAt:{not:null}},distinct:['customerEmail'],orderBy:{createdAt:'desc'},take:1000,select:{customerName:true,customerEmail:true,phone:true,billingAddress:true,company:true}});
@@ -61,7 +62,7 @@ async function editor(c:Context<AppEnv>,booking:Booking|null,values:Record<strin
    {booking?.status==='PAID'?<><label>Confirmed amount paid (KYD)<input name="paidAmount" type="number" min="0" step="0.01" value={String(initial.paidAmount)} required /></label><p class="hint">Enter the actual payment retained after any extra charge or refund. Rewards use this confirmed payment, not the estimate.</p></>:null}
    {booking?<><button type="submit" name="emailAction" value="silent" class="button primary">Save without emailing customer</button> <button type="submit" name="emailAction" value="send" class="button secondary">Save & email revision</button><p class="hint">Saving without email updates the booking, estimate and paid receipt, with no customer revision email queued.</p></>:<><button type="submit" class="button primary">{quote?"Save customer & email formal estimate":"Create booking & email estimate"}</button>{quote?<button type="submit" name="emailAction" value="silent" class="button secondary">Save estimate for review without email</button>:null}</>}</section>
   </form><script id="adminBookingData" type="application/json">{raw(data)}</script><script src="/admin-booking-editor.js" defer></script>
-  {archives.length?<section class="card"><h2>Previous estimates</h2>{archives.map(e=><p><a href={`/admin/bookings/${booking!.id}/documents/estimate-${e.number}`}>View estimate #{e.number} (replaced)</a></p>)}</section>:null}
+  {archives.length?<section class="card"><h2>Previous estimates</h2>{archives.map(e=><p><a href={`/admin/bookings/${booking!.id}/documents/estimate-${e.number}`}>View {e.legacyNumber!==null?"legacy estimate":"estimate"} #{documentNumber(e)} (replaced)</a></p>)}</section>:null}
   {revisions.length?<section class="card"><h2>Change history</h2>{revisions.map(r=><p><b>{r.actorName}</b> · {r.createdAt.toLocaleString('en-US',{timeZone:'America/Cayman'})}<br/>{r.reason}</p>)}</section>:null}
  </AdminPage>,status);
 }
@@ -115,8 +116,8 @@ async function save(c:Context<AppEnv>,existing:Booking|null){
    let b=existing?await tx.booking.update({where:{id:existing.id},data:{...fields,adminEditedAt:new Date(),...(existing.status==='PAID'?{amountPaidCents:paid}:{})}}):await tx.booking.create({data:{...fields,...(quote?{status:'QUOTED' as const}:{}),adminEditedAt:new Date(),termsText:'Booking entered by an administrator. Customer has not signed an online rental agreement for this booking.',signature:'Not signed online — admin entry',initials:'—',agreedToTerms:false,paymentAck:false}});
    if(!b.userId){const owner=await tx.user.findFirst({where:{email:{equals:email,mode:'insensitive'},role:'CUSTOMER',emailVerifiedAt:{not:null}}});if(owner){await claimGuestBookings(tx,owner.id);b=await tx.booking.findUniqueOrThrow({where:{id:b.id}});}}
    const old=await tx.estimate.findUnique({where:{bookingId:b.id}});
-   if(old){await tx.estimateArchive.create({data:{number:old.number,bookingId:b.id,snapshot:old.snapshot as Prisma.InputJsonValue,totalCents:old.totalCents,pdf:old.pdf,emailRecipient:old.emailRecipient,originalCreatedAt:old.createdAt}});await tx.estimate.delete({where:{number:old.number}});}
-   const estimate=await createBookingEstimate(tx,b,old?.number);
+   if(old){await tx.estimateArchive.create({data:{number:old.number,legacyNumber:old.legacyNumber,bookingId:b.id,snapshot:old.snapshot as Prisma.InputJsonValue,totalCents:old.totalCents,pdf:old.pdf,emailRecipient:old.emailRecipient,originalCreatedAt:old.createdAt}});await tx.estimate.delete({where:{number:old.number}});}
+   const estimate=await createBookingEstimate(tx,b,old?documentNumber(old):undefined);
    const receipt=b.status==='PAID'?await queuePaidReceipt(tx,b):null;
    if(!emailCustomer){await tx.estimate.update({where:{number:estimate.number},data:{emailSuppressed:true}});if(receipt)await tx.paymentReceipt.update({where:{id:receipt.id},data:{emailSuppressed:true}});}
    await tx.bookingRevision.create({data:{bookingId:b.id,actorId:actor.id,actorName:actor.name,reason:[existing?reason:'Created by administrator',discountAudit,...(!emailCustomer?['Saved without customer email']:[])].filter(Boolean).join(' — '),before:existing?audit(existing):{},after:audit(b)}});
@@ -129,4 +130,4 @@ async function save(c:Context<AppEnv>,existing:Booking|null){
 }
 adminBookingEditor.post('/new',c=>save(c,null));
 adminBookingEditor.post('/:id{[0-9]+}/edit',async c=>{const b=await prisma.booking.findUnique({where:{id:Number(c.req.param('id'))}});return b?save(c,b):c.notFound();});
-adminBookingEditor.get('/:id{[0-9]+}/estimates/:file',async c=>{const match=c.req.param('file').match(/^(\d+)\.pdf$/);if(!match)return c.notFound();const e=await prisma.estimateArchive.findFirst({where:{bookingId:Number(c.req.param('id')),number:Number(match[1])}});if(!e)return c.notFound();c.header('Content-Type','application/pdf');c.header('Content-Disposition',`attachment; filename="Cayman-Crane-Estimate-${e.number}-REPLACED.pdf"`);return c.body(new Uint8Array(await watermarkPdf(e.pdf,'estimate')));});
+adminBookingEditor.get('/:id{[0-9]+}/estimates/:file',async c=>{const match=c.req.param('file').match(/^(-?\d+)\.pdf$/);if(!match)return c.notFound();const e=await prisma.estimateArchive.findFirst({where:{bookingId:Number(c.req.param('id')),OR:[{number:Number(match[1])},{legacyNumber:Number(match[1])}]}});if(!e)return c.notFound();c.header('Content-Type','application/pdf');c.header('Content-Disposition',`attachment; filename="Cayman-Crane-Estimate-${documentNumber(e)}-REPLACED.pdf"`);return c.body(new Uint8Array(await watermarkPdf(e.pdf,'estimate')));});

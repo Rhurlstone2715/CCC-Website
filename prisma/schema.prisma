@@ -102,6 +102,8 @@ model EmailVerification {
 }
 
 model Booking {
+  quickBooksExcluded Boolean @default(false)
+  quickBooksInvoiceNumber Int?
  finalInvoices FinalInvoice[]
   enRouteNotifications EnRouteNotification[]
   rentalReminders RentalReminder[]
@@ -318,6 +320,7 @@ model EstimateCounter {
 }
 model Estimate {
   number Int @id
+  legacyNumber Int?
   bookingId Int @unique
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   snapshot Json
@@ -396,6 +399,7 @@ model BookingRevision {
 }
 model EstimateArchive {
  number Int @id
+ legacyNumber Int?
  bookingId Int
  booking Booking @relation(fields:[bookingId],references:[id],onDelete:Cascade)
  snapshot Json
@@ -464,6 +468,7 @@ model EnRouteNotification {
 
 model FinalInvoice {
  number Int @unique
+ legacyNumber Int?
  id Int @id @default(autoincrement())
  bookingId Int
  booking Booking @relation(fields:[bookingId],references:[id],onDelete:Cascade)

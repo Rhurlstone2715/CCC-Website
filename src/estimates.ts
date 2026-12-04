@@ -1,3 +1,4 @@
+import {documentNumber} from './document-numbers.js';
 import {CREW_SERVICE_IDS} from "./staff-services.js";
 import {loyaltyDiscountCents} from "./loyalty-tiers.js";
 import {watermarkPdf} from './pdf-watermarks.js';
@@ -14,7 +15,7 @@ import { prisma } from './db.js';
 import type { Booking, Prisma } from './generated/prisma/client.js';
 import { COMPANY_EMAIL, customerEmailsEnabled, sendEmail } from './email.js';
 
-export const estimateMetadata = { number: true, totalCents: true, emailSentAt: true, emailSuppressed:true } as const;
+export const estimateMetadata = { number: true, legacyNumber:true, totalCents: true, emailSentAt: true, emailSuppressed:true } as const;
 export const DELIVERY_FEES: Record<string,number> = {'George Town':150,'7 Mile Beach':200,'West Bay':250,'Red Bay':200,'Prospect':200,'Spotts':200,'Savannah':250,'Bodden Town':300,'East End':350,'North Side':400};
 type Row = { item:string; description:string; qty:string; rate:string; total:string };
 export type EstimateSnapshot = { estimateOnly?:boolean; revisionOf?:number; paymentConfirmed?:boolean; number:number; bookingRef:string; date:string; customerName:string; company:string|null; billingAddress:string|null; email:string; phone:string|null; location:string; requestedStart:string; jobDetails:string|null; rows:Row[]; discountCents:number; deliveryCents:number|null; pricedSubtotalCents:number; totalCents:number|null };
@@ -164,15 +165,20 @@ export async function renderEstimatePdf(s:EstimateSnapshot,preview=false,receipt
  doc.setTitle(invoice?`Cayman Crane Invoice ${invoice.number==='PREVIEW'?'PREVIEW':'#'+invoice.number}`:receipt?`Cayman Crane Receipt ${receipt.number}`:`Cayman Crane Estimate ${s.number}`);doc.setSubject(`Booking ${s.bookingRef}`);doc.setAuthor('Cayman Crane Company');return watermarkPdf(await doc.save(),invoice?'invoice':receipt?'paid':'estimate');
 }
 export async function createBookingEstimate(tx:Prisma.TransactionClient,b:Booking,revisionOf?:number){
- const counter=await tx.estimateCounter.upsert({where:{id:1},create:{id:1,lastNumber:525},update:{lastNumber:{increment:1}}});
- const snapshot=await estimateSnapshot(tx,b,counter.lastNumber);if(revisionOf){snapshot.revisionOf=revisionOf;snapshot.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});}snapshot.estimateOnly=b.status==='QUOTED';snapshot.paymentConfirmed=b.status==='PAID';const pdf=await renderEstimatePdf(snapshot);
- return tx.estimate.create({data:{number:counter.lastNumber,bookingId:b.id,snapshot:snapshot as unknown as Prisma.InputJsonValue,totalCents:snapshot.totalCents,pdf:new Uint8Array(pdf),emailRecipient:b.customerEmail},select:estimateMetadata});
+ let allocated:number,legacyNumber:number|null=null;
+ if(b.quickBooksExcluded){
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ccc-legacy-estimate-number'))`;
+  const [current,archived]=await Promise.all([tx.estimate.aggregate({_min:{number:true}}),tx.estimateArchive.aggregate({_min:{number:true}})]);
+  allocated=Math.min(current._min.number??0,archived._min.number??0,0)-1;legacyNumber=revisionOf??0;
+ }else{const counter=await tx.estimateCounter.upsert({where:{id:1},create:{id:1,lastNumber:525},update:{lastNumber:{increment:1}}});allocated=counter.lastNumber;}
+ const snapshot=await estimateSnapshot(tx,b,legacyNumber??allocated);if(revisionOf){snapshot.revisionOf=revisionOf;snapshot.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});}snapshot.estimateOnly=b.status==='QUOTED';snapshot.paymentConfirmed=b.status==='PAID';const pdf=await renderEstimatePdf(snapshot);
+ return tx.estimate.create({data:{number:allocated,legacyNumber,emailSuppressed:b.quickBooksExcluded,bookingId:b.id,snapshot:snapshot as unknown as Prisma.InputJsonValue,totalCents:snapshot.totalCents,pdf:new Uint8Array(pdf),emailRecipient:b.customerEmail},select:estimateMetadata});
 }
 let delivering=false;
 export async function deliverEstimateEmails(number?:number){
  if(delivering||!customerEmailsEnabled())return;delivering=true;
  try{
-  const jobs=await prisma.estimate.findMany({where:{emailSuppressed:false,emailSentAt:null,nextEmailAttemptAt:{lte:new Date()},...(number?{number}:{})},orderBy:{number:'asc'},take:5});
+  const jobs=await prisma.estimate.findMany({where:{legacyNumber:null,emailSuppressed:false,emailSentAt:null,nextEmailAttemptAt:{lte:new Date()},...(number?{number}:{})},orderBy:{number:'asc'},take:5});
   for(const job of jobs){const now=new Date();const claim=await prisma.estimate.updateMany({where:{number:job.number,emailSuppressed:false,emailSentAt:null,nextEmailAttemptAt:{lte:now}},data:{nextEmailAttemptAt:new Date(now.getTime()+120000)}});if(!claim.count)continue;
    const pdf=await watermarkPdf(job.pdf,'estimate');if(pdf!==job.pdf)await prisma.estimate.update({where:{number:job.number},data:{pdf:new Uint8Array(pdf)}});
    const s=job.snapshot as unknown as EstimateSnapshot;
@@ -186,7 +192,7 @@ export const estimates=new Hono<AppEnv>();estimates.use('*',requireCustomer);
 estimates.get('/:id{[0-9]+}/estimate.pdf',async c=>{
  const user=(await currentUser(c))!;if(mustConfirmEmail(user))return c.text('Confirm your email before downloading your estimate.',403);
  const estimate=await prisma.estimate.findFirst({where:{bookingId:Number(c.req.param('id')),...(user.role==='ADMIN'?{}:{booking:{userId:user.id}})}});if(!estimate)return c.notFound();
- c.header('Content-Type','application/pdf');c.header('Content-Disposition',`attachment; filename="Cayman-Crane-Estimate-${estimate.number}.pdf"`);c.header('Cache-Control','private, no-store');c.header('X-Content-Type-Options','nosniff');return c.body(new Uint8Array(await watermarkPdf(estimate.pdf,'estimate')));
+ c.header('Content-Type','application/pdf');c.header('Content-Disposition',`attachment; filename="Cayman-Crane-Estimate-${documentNumber(estimate)}.pdf"`);c.header('Cache-Control','private, no-store');c.header('X-Content-Type-Options','nosniff');return c.body(new Uint8Array(await watermarkPdf(estimate.pdf,'estimate')));
 });
 
 estimates.get('/:id{[0-9]+}/receipt.pdf',async c=>{
