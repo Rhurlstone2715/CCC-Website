@@ -71,7 +71,7 @@ export async function paymentResponse(job:QuickBooksExport,ticket:QuickBooksTick
   }else customerId=doc.find('CustomerRef ListID').text();
  }else if(ticket.phase==='payment-account'){
   const ret=$('AccountRet'),account=ret.first(),currency=account.find('CurrencyRef FullName').text();
-  if(ret.length!==1||account.children('FullName').text().toLowerCase()!==p.depositAccount.toLowerCase()||account.children('AccountType').text()!=='Bank'||account.children('IsActive').text()!=='true'||(currency&&!/^(KYD|Cayman Islands Dollar)$/i.test(currency)))await review(job,'Payment destination must be the configured active KYD bank account.');phase='payment-add';
+  if(ret.length!==1||account.children('FullName').text().toLowerCase()!==p.depositAccount.toLowerCase()||account.children('AccountType').text()!=='Bank'||account.children('IsActive').text()!=='true'||(ticket.kydCurrencyId?account.find('CurrencyRef ListID').text()!==ticket.kydCurrencyId:Boolean(currency&&!/^(KYD|Cayman Islands Dollars?)$/i.test(currency.trim()))))await review(job,'Payment destination must be the configured active KYD bank account.');phase='payment-add';
  }else if(['payment-lookup','payment-add'].includes(ticket.phase)){
   const ret=$('ReceivePaymentRet');if(!ret.length&&ticket.phase==='payment-lookup')phase='payment-balance';
   else{

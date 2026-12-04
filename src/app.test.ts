@@ -2771,11 +2771,29 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
       assert.doesNotMatch(await r.text(),/>-1</);assert.equal((await prisma.quickBooksTicket.findUniqueOrThrow({where:{hash:qbDigest(token)}})).phase,'item');assert.equal(await prisma.quickBooksExport.count(),0);
     }
   });
-  test('QuickBooks rejects wrong company files, non-KYD currency and number collisions without overwrites',async()=>{
+  test('QuickBooks foreign home currency resolves KYD and explicitly assigns new customers without converting entered amounts',async()=>{
+    await prisma.quickBooksConnection.create({data:{id:1,username:'foreign-home',passwordHash:'unused',companyName:'Cayman Crane Company',serviceItem:'Website',taxCode:'NON',enabledAt:new Date(0)}});
+    const token='foreign-'+randomUUID();await prisma.quickBooksTicket.create({data:{hash:qbDigest(token),phase:'preferences',expiresAt:new Date(Date.now()+60000)}});
+    const call=async(method:string,args:Record<string,string>)=>{const r=await app.request('/api/quickbooks',{method:'POST',body:`<Envelope><Body><${method}>${Object.entries({ticket:token,...args}).map(([k,v])=>`<${k}>${qbXml(v)}</${k}>`).join('')}</${method}></Body></Envelope>`});return qbParse(await r.text());};
+    const receive=async(inner:string,status='0')=>(await call('receiveResponseXML',{response:`<QBXML><QBXMLMsgsRs><Response statusCode="${status}">${inner}</Response></QBXMLMsgsRs></QBXML>`}))('receiveResponseXMLResult').text();
+    const request=async()=>(await call('sendRequestXML',{}))('sendRequestXMLResult').text();
+    assert.equal(await receive('<PreferencesRet><MultiCurrencyPreferences><HomeCurrencyRef><FullName>US Dollar</FullName></HomeCurrencyRef></MultiCurrencyPreferences></PreferencesRet>'),'1');
+    assert.match(await request(),/CurrencyQueryRq/);
+    assert.equal(await receive('<CurrencyRet><ListID>USD1</ListID><Name>US Dollar</Name><CurrencyCode>USD</CurrencyCode><IsActive>true</IsActive></CurrencyRet><CurrencyRet><ListID>KYD1</ListID><Name>Cayman Islands Dollar</Name><CurrencyCode>KYD</CurrencyCode><IsActive>true</IsActive></CurrencyRet>'),'1');
+    assert.equal((await prisma.quickBooksTicket.findUniqueOrThrow({where:{hash:qbDigest(token)}})).kydCurrencyId,'KYD1');
+    const b=await prisma.booking.create({data:{customerName:'Ric',customerEmail:'ric@test.ky',requestText:'',termsText:'',signature:'Ric',initials:'R',agreedToTerms:true,paymentAck:true,status:'PAID',amountPaidCents:9500,paidAt:new Date(),paymentCurrency:'KYD'}});
+    const snapshot={...makePaymentSnapshot(b,'Test KYD Bank',null),number:6907};await prisma.finalInvoice.create({data:{number:6907,bookingId:b.id,bookingVersion:b.updatedAt,snapshot,pdf:new Uint8Array(),totalCents:9500,amountPaidCents:9500,emailRecipient:b.customerEmail}});
+    await receive('<ItemServiceRet><IsActive>true</IsActive></ItemServiceRet>');await receive('<SalesTaxCodeRet><IsTaxable>false</IsTaxable></SalesTaxCodeRet>');await request();await receive('','500');
+    assert.match(await request(),/<CurrencyRef><ListID>KYD1<\/ListID><\/CurrencyRef>/);
+    await receive('<CustomerRet><ListID>C1</ListID><CurrencyRef><ListID>KYD1</ListID><FullName>Cayman Islands Dollar</FullName></CurrencyRef></CustomerRet>');await receive('','500');const invoice=await request();assert.match(invoice,/<InvoiceAddRq/);assert.match(invoice,/<Rate>95.00<\/Rate>/);
+    const badToken='missing-kyd-'+randomUUID();await prisma.quickBooksTicket.create({data:{hash:qbDigest(badToken),phase:'currency',expiresAt:new Date(Date.now()+60000)}});
+    const bad=await call('receiveResponseXML',{ticket:badToken,response:'<QBXML><QBXMLMsgsRs><CurrencyQueryRs statusCode="0"><CurrencyRet><ListID>USD1</ListID><CurrencyCode>USD</CurrencyCode></CurrencyRet></CurrencyQueryRs></QBXMLMsgsRs></QBXML>'});assert.equal(bad('receiveResponseXMLResult').text(),'-1');
+  });
+  test('QuickBooks rejects wrong company files and number collisions without overwrites',async()=>{
     await prisma.quickBooksConnection.create({data:{id:1,username:'test',passwordHash:'unused',companyName:'Cayman Crane Company',serviceItem:'Website',taxCode:'NON',enabledAt:new Date(0)}});
     const call=async(phase:string,inner:string)=>{const token='test-'+randomUUID();await prisma.quickBooksTicket.create({data:{hash:qbDigest(token),phase,expiresAt:new Date(Date.now()+60000)}});const r=await app.request('/api/quickbooks',{method:'POST',body:`<Envelope><Body><receiveResponseXML><ticket>${token}</ticket><response>${qbXml('<QBXML><QBXMLMsgsRs><Response statusCode="0">'+inner+'</Response></QBXMLMsgsRs></QBXML>')}</response></receiveResponseXML></Body></Envelope>`});assert.match(await r.text(),/>-1</);};
     await call('company','<CompanyRet><CompanyName>Wrong company</CompanyName></CompanyRet>');assert.match((await prisma.quickBooksConnection.findUniqueOrThrow({where:{id:1}})).lastError!,/Company name/);
-    await call('preferences','<HomeCurrencyRef><FullName>US Dollar</FullName></HomeCurrencyRef>');assert.match((await prisma.quickBooksConnection.findUniqueOrThrow({where:{id:1}})).lastError!,/KYD/);
+
     const job=await prisma.quickBooksExport.create({data:{key:'INVOICE-99999',kind:'INVOICE',number:99999,snapshot:{totalCents:9500},hash:'test'}}),token='collision-'+randomUUID();await prisma.quickBooksTicket.create({data:{hash:qbDigest(token),phase:'lookup',jobId:job.id,customerId:'CUST1',expiresAt:new Date(Date.now()+60000)}});
     const r=await app.request('/api/quickbooks',{method:'POST',body:`<Envelope><Body><receiveResponseXML><ticket>${token}</ticket><response>${qbXml('<QBXML><QBXMLMsgsRs><InvoiceQueryRs statusCode="0"><InvoiceRet><CustomerRef><ListID>OTHER</ListID></CustomerRef><RefNumber>99999</RefNumber><TotalAmount>95.00</TotalAmount><Memo>Unrelated invoice</Memo></InvoiceRet></InvoiceQueryRs></QBXMLMsgsRs></QBXML>')}</response></receiveResponseXML></Body></Envelope>`});assert.match(await r.text(),/>-1</);assert.equal((await prisma.quickBooksExport.findUniqueOrThrow({where:{id:job.id}})).status,'REVIEW');assert.equal((await prisma.quickBooksTicket.findUniqueOrThrow({where:{hash:qbDigest(token)}})).phase,'lookup');
 

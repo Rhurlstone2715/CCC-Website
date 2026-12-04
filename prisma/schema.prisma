@@ -525,6 +525,7 @@ model QuickBooksConnection {
 }
 model QuickBooksTicket {
  hash String @id
+ kydCurrencyId String?
  phase String @default("company")
  jobId Int?
  customerId String?
