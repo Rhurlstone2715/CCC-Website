@@ -517,6 +517,8 @@ model QuickBooksConnection {
  serviceItem String
  depositAccount String?
  paymentsEnabledAt DateTime?
+ testRequestedAt DateTime?
+ lastVerifiedAt DateTime?
  taxCode String
  enabledAt DateTime?
  lastConnectedAt DateTime?
@@ -526,6 +528,7 @@ model QuickBooksConnection {
 model QuickBooksTicket {
  hash String @id
  kydCurrencyId String?
+ testOnly Boolean @default(false)
  phase String @default("company")
  jobId Int?
  customerId String?

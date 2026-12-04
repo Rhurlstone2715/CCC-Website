@@ -2734,6 +2734,31 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     await prisma.booking.update({where:{id:b.id},data:{amountPaidCents:10000}});await collectPayments();assert.equal((await get()).status,'REVIEW');
     assert.throws(()=>paymentAddXml({...job,snapshot:makePaymentSnapshot(usd,'Test KYD Bank',{number:6907,totalCents:9500})} as any,'C1','INV1'),/Only confirmed KYD/);
   });
+  test('Requested QuickBooks connection test is read-only even when transfers and queued documents exist',async()=>{
+    const password='test-connector-password';await prisma.quickBooksConnection.create({data:{id:1,username:'verify-test',passwordHash:await hashPassword(password),companyName:'Cayman Crane Company',serviceItem:'Website',taxCode:'NON',enabledAt:new Date(0)}});
+    await prisma.quickBooksExport.create({data:{key:'INVOICE-6920',kind:'INVOICE',number:6920,snapshot:{totalCents:10000},hash:'test'}});
+    assert.equal((await req('/admin/quickbooks/test',{form:{}})).status,302);
+    assert.equal((await prisma.quickBooksConnection.findUniqueOrThrow({where:{id:1}})).testRequestedAt,null);
+    const admin=await makeAdmin();await req('/admin/quickbooks/test',{cookie:admin,form:{}});
+    const call=async(method:string,args:Record<string,string>)=>{const r=await app.request('/api/quickbooks',{method:'POST',body:`<Envelope><Body><${method}>${Object.entries(args).map(([k,v])=>`<${k}>${qbXml(v)}</${k}>`).join('')}</${method}></Body></Envelope>`});return qbParse(await r.text());};
+    const token=(await call('authenticate',{strUserName:'verify-test',strPassword:password}))('string').first().text();assert.ok(token);assert.equal((await prisma.quickBooksTicket.findUniqueOrThrow({where:{hash:qbDigest(token)}})).testOnly,true);
+    for(const [expected,ret] of [['CompanyQueryRq','<CompanyRet><CompanyName>Cayman Crane Company</CompanyName></CompanyRet>'],['PreferencesQueryRq','<PreferencesRet/>'],['ItemServiceQueryRq','<ItemServiceRet><IsActive>true</IsActive></ItemServiceRet>'],['SalesTaxCodeQueryRq','<SalesTaxCodeRet><IsTaxable>false</IsTaxable></SalesTaxCodeRet>']]){
+      assert.match((await call('sendRequestXML',{ticket:token}))('sendRequestXMLResult').text(),new RegExp(expected));
+      const result=(await call('receiveResponseXML',{ticket:token,response:`<QBXML><QBXMLMsgsRs><Response statusCode="0">${ret}</Response></QBXMLMsgsRs></QBXML>`}))('receiveResponseXMLResult').text();assert.equal(result,expected==='SalesTaxCodeQueryRq'?'100':'1');
+    }
+    assert.equal((await call('sendRequestXML',{ticket:token}))('sendRequestXMLResult').text(),'');
+    const config=await prisma.quickBooksConnection.findUniqueOrThrow({where:{id:1}});assert.ok(config.lastVerifiedAt);assert.equal(config.testRequestedAt,null);assert.ok(config.enabledAt);
+    assert.equal(await prisma.quickBooksExport.count(),1);assert.equal((await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'INVOICE-6920'}})).status,'QUEUED');assert.equal(await prisma.finalInvoice.count(),0);assert.equal(await prisma.estimate.count(),0);
+  });
+  test('Requested document sequence floors advance safely without resetting higher counters',async()=>{
+    const sql=readFileSync('prisma/migrations/20261205001000_document_sequence_and_qb_test/migration.sql','utf8');const inserts=sql.match(/INSERT INTO[\s\S]*?;/g)!;assert.equal(inserts.length,2);
+    await prisma.invoiceCounter.updateMany({data:{lastNumber:6906}});await prisma.estimateCounter.updateMany({data:{lastNumber:523}});
+    for(const statement of inserts)await prisma.$executeRawUnsafe(statement);
+    assert.equal((await prisma.invoiceCounter.findUniqueOrThrow({where:{id:1}})).lastNumber+1,6920);assert.equal((await prisma.estimateCounter.findUniqueOrThrow({where:{id:1}})).lastNumber+1,525);
+    await prisma.invoiceCounter.update({where:{id:1},data:{lastNumber:7000}});await prisma.estimateCounter.update({where:{id:1},data:{lastNumber:600}});
+    for(const statement of inserts)await prisma.$executeRawUnsafe(statement);
+    assert.equal((await prisma.invoiceCounter.findUniqueOrThrow({where:{id:1}})).lastNumber,7000);assert.equal((await prisma.estimateCounter.findUniqueOrThrow({where:{id:1}})).lastNumber,600);
+  });
   test('QuickBooks setup is admin only and SOAP refuses invalid credentials/tickets and unsafe XML',async()=>{
     assert.equal((await app.request('/admin/quickbooks')).status,302);
     const probe=await app.request('/api/quickbooks');assert.equal(probe.status,200);assert.match(await probe.text(),/QuickBooks Desktop Connector/);assert.equal((await app.request('/api/quickbooks',{method:'HEAD'})).status,200);
