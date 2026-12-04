@@ -16,22 +16,27 @@ adminDocuments.get('/preview/jr-latest',async c=>{
 });
 async function documentFor(bookingId:number,kind:string){
  if(kind==='invoice-preview'){
-  return prisma.$transaction(async tx=>{const b=await tx.booking.findUnique({where:{id:bookingId}});if(!b)return null;const s=await estimateSnapshot(tx,b,0);s.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});const pdf=await renderEstimatePdf(s,true,undefined,{number:'PREVIEW',amountPaidCents:b.status==='PAID'?(b.amountPaidCents??0):0});return{title:'Invoice preview — not issued',pdf,mark:'invoice' as const,download:`/admin/bookings/${bookingId}/documents/invoice-preview/pdf`};},{timeout:30000});
+  return prisma.$transaction(async tx=>{const b=await tx.booking.findUnique({where:{id:bookingId}});if(!b)return null;
+   const saved=await tx.finalInvoice.findFirst({where:{bookingId,supersededAt:null},orderBy:{id:'desc'}});
+   if(saved&&!saved.numberPending)return{title:`Invoice #${documentNumber(saved)}`,pdf:saved.pdf,mark:'invoice' as const,download:`/account/bookings/${bookingId}/invoices/${saved.id}.pdf`};
+   if(saved?.numberPending)return{title:'Invoice — number pending',pdf:saved.pdf,mark:'invoice' as const,download:`/admin/bookings/${bookingId}/documents/invoice-preview/pdf`};
+   const s=await estimateSnapshot(tx,b,0);s.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});s.numberPending=!b.quickBooksInvoiceNumber;
+   const number=b.quickBooksInvoiceNumber?String(b.quickBooksInvoiceNumber):'PENDING';const pdf=await renderEstimatePdf(s,true,undefined,{number,amountPaidCents:b.status==='PAID'?(b.amountPaidCents??0):0});return{title:b.quickBooksInvoiceNumber?`Invoice #${b.quickBooksInvoiceNumber}`:'Invoice preview — number pending',pdf,mark:'invoice' as const,download:`/admin/bookings/${bookingId}/documents/invoice-preview/pdf`};},{timeout:30000});
  }
  if(kind==='estimate'){
   const e=await prisma.estimate.findUnique({where:{bookingId}});
-  return e?{title:`Estimate #${documentNumber(e)}`,pdf:e.pdf,mark:'estimate' as const,download:`/account/bookings/${bookingId}/estimate.pdf`}:null;
+  return e?{title:e.numberPending?'Estimate — number pending':`Estimate #${documentNumber(e)}`,pdf:e.pdf,mark:'estimate' as const,download:`/account/bookings/${bookingId}/estimate.pdf`}:null;
  }
  if(kind==='receipt'){
   const r=await prisma.paymentReceipt.findFirst({where:{bookingId,supersededAt:null,booking:{status:'PAID'}},orderBy:{id:'desc'}});
   return r?{title:`Paid receipt R-${String(r.id).padStart(6,'0')}`,pdf:r.pdf,mark:'paid' as const,download:`/account/bookings/${bookingId}/receipt.pdf`}:null;
  }
  const invoice=/^invoice-(\d+)$/.exec(kind);
- if(invoice){const i=await prisma.finalInvoice.findFirst({where:{bookingId,id:Number(invoice[1])}});return i?{title:`Invoice #${documentNumber(i)}`,pdf:i.pdf,mark:'invoice' as const,download:`/account/bookings/${bookingId}/invoices/${i.id}.pdf`}:null;}
+ if(invoice){const i=await prisma.finalInvoice.findFirst({where:{bookingId,id:Number(invoice[1])}});return i?{title:i.numberPending?'Invoice — number pending':`Invoice #${documentNumber(i)}`,pdf:i.pdf,mark:'invoice' as const,download:`/account/bookings/${bookingId}/invoices/${i.id}.pdf`}:null;}
  const archive=/^estimate-(-?\d+)$/.exec(kind);
  if(archive){
   const e=await prisma.estimateArchive.findFirst({where:{bookingId,OR:[{number:Number(archive[1])},{legacyNumber:Number(archive[1])}]}});
-  return e?{title:`Previous estimate #${documentNumber(e)}`,pdf:e.pdf,mark:'estimate' as const,download:`/admin/bookings/${bookingId}/estimates/${e.number}.pdf`}:null;
+  return e?{title:e.numberPending?'Previous estimate — unissued draft':`Previous estimate #${documentNumber(e)}`,pdf:e.pdf,mark:'estimate' as const,download:`/admin/bookings/${bookingId}/estimates/${e.number}.pdf`}:null;
  }
  return null;
 }

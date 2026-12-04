@@ -31,7 +31,7 @@ async function editor(c:Context<AppEnv>,booking:Booking|null,values:Record<strin
  const [users,products,options,archives,revisions]=await Promise.all([
   prisma.user.findMany({where:quote?{role:'CUSTOMER',emailVerifiedAt:{not:null}}:{},orderBy:{name:'asc'},select:{id:true,name:true,email:true,phone:true,billingAddress:true,company:true}}),
   prisma.product.findMany({orderBy:{sortOrder:'asc'}}),prisma.riggingOption.findMany(),
-  booking?prisma.estimateArchive.findMany({where:{bookingId:booking.id},orderBy:{archivedAt:'desc'},select:{number:true,legacyNumber:true,archivedAt:true}}):[],
+  booking?prisma.estimateArchive.findMany({where:{bookingId:booking.id},orderBy:{archivedAt:'desc'},select:{number:true,numberPending:true,legacyNumber:true,archivedAt:true}}):[],
   booking?prisma.bookingRevision.findMany({where:{bookingId:booking.id},orderBy:{createdAt:'desc'},take:15,select:{actorName:true,reason:true,createdAt:true}}):[]
  ]);
  const prospects=await prisma.booking.findMany({where:{userId:null,adminEditedAt:{not:null}},distinct:['customerEmail'],orderBy:{createdAt:'desc'},take:1000,select:{customerName:true,customerEmail:true,phone:true,billingAddress:true,company:true}});
@@ -62,7 +62,7 @@ async function editor(c:Context<AppEnv>,booking:Booking|null,values:Record<strin
    {booking?.status==='PAID'?<><label>Confirmed amount paid (KYD)<input name="paidAmount" type="number" min="0" step="0.01" value={String(initial.paidAmount)} required /></label><p class="hint">Enter the actual payment retained after any extra charge or refund. Rewards use this confirmed payment, not the estimate.</p></>:null}
    {booking?<><button type="submit" name="emailAction" value="silent" class="button primary">Save without emailing customer</button> <button type="submit" name="emailAction" value="send" class="button secondary">Save & email revision</button><p class="hint">Saving without email updates the booking, estimate and paid receipt, with no customer revision email queued.</p></>:<><button type="submit" class="button primary">{quote?"Save customer & email formal estimate":"Create booking & email estimate"}</button>{quote?<button type="submit" name="emailAction" value="silent" class="button secondary">Save estimate for review without email</button>:null}</>}</section>
   </form><script id="adminBookingData" type="application/json">{raw(data)}</script><script src="/admin-booking-editor.js" defer></script>
-  {archives.length?<section class="card"><h2>Previous estimates</h2>{archives.map(e=><p><a href={`/admin/bookings/${booking!.id}/documents/estimate-${e.number}`}>View {e.legacyNumber!==null?"legacy estimate":"estimate"} #{documentNumber(e)} (replaced)</a></p>)}</section>:null}
+  {archives.length?<section class="card"><h2>Previous estimates</h2>{archives.map(e=><p><a href={`/admin/bookings/${booking!.id}/documents/estimate-${e.number}`}>View {e.legacyNumber!==null?"legacy estimate":"estimate"} {e.numberPending?"— unissued draft":"#"+documentNumber(e)} (replaced)</a></p>)}</section>:null}
   {revisions.length?<section class="card"><h2>Change history</h2>{revisions.map(r=><p><b>{r.actorName}</b> · {r.createdAt.toLocaleString('en-US',{timeZone:'America/Cayman'})}<br/>{r.reason}</p>)}</section>:null}
  </AdminPage>,status);
 }
@@ -116,7 +116,7 @@ async function save(c:Context<AppEnv>,existing:Booking|null){
    let b=existing?await tx.booking.update({where:{id:existing.id},data:{...fields,adminEditedAt:new Date(),...(existing.status==='PAID'?{amountPaidCents:paid}:{})}}):await tx.booking.create({data:{...fields,...(quote?{status:'QUOTED' as const}:{}),adminEditedAt:new Date(),termsText:'Booking entered by an administrator. Customer has not signed an online rental agreement for this booking.',signature:'Not signed online — admin entry',initials:'—',agreedToTerms:false,paymentAck:false}});
    if(!b.userId){const owner=await tx.user.findFirst({where:{email:{equals:email,mode:'insensitive'},role:'CUSTOMER',emailVerifiedAt:{not:null}}});if(owner){await claimGuestBookings(tx,owner.id);b=await tx.booking.findUniqueOrThrow({where:{id:b.id}});}}
    const old=await tx.estimate.findUnique({where:{bookingId:b.id}});
-   if(old){await tx.estimateArchive.create({data:{number:old.number,legacyNumber:old.legacyNumber,bookingId:b.id,snapshot:old.snapshot as Prisma.InputJsonValue,totalCents:old.totalCents,pdf:old.pdf,emailRecipient:old.emailRecipient,originalCreatedAt:old.createdAt}});await tx.estimate.delete({where:{number:old.number}});}
+   if(old){await tx.estimateArchive.create({data:{number:old.number,legacyNumber:old.legacyNumber,numberPending:old.numberPending,bookingId:b.id,snapshot:old.snapshot as Prisma.InputJsonValue,totalCents:old.totalCents,pdf:old.pdf,emailRecipient:old.emailRecipient,originalCreatedAt:old.createdAt}});await tx.estimate.delete({where:{number:old.number}});}
    const estimate=await createBookingEstimate(tx,b,old?documentNumber(old):undefined);
    const receipt=b.status==='PAID'?await queuePaidReceipt(tx,b):null;
    if(!emailCustomer){await tx.estimate.update({where:{number:estimate.number},data:{emailSuppressed:true}});if(receipt)await tx.paymentReceipt.update({where:{id:receipt.id},data:{emailSuppressed:true}});}
@@ -125,7 +125,7 @@ async function save(c:Context<AppEnv>,existing:Booking|null){
    return {b,estimate};
   },{timeout:30000,maxWait:15000});
   void deliverAdminPushNotifications();if(emailCustomer){await deliverEstimateEmails(result.estimate.number);await deliverReceiptEmails();}
-  return c.redirect(`/admin/bookings/${result.b.id}?notice=${existing?(emailCustomer?'booking-edited':'booking-edited-silent'):quote?(emailCustomer?'estimate-created':'estimate-created-silent'):'booking-created'}`);
+  return c.redirect(`/admin/bookings/${result.b.id}?notice=${result.estimate.numberPending?'estimate-number-pending':existing?(emailCustomer?'booking-edited':'booking-edited-silent'):quote?(emailCustomer?'estimate-created':'estimate-created-silent'):'booking-created'}`);
  }catch(error){if(error instanceof AvailabilityError)return fail(error.message,error.status===409?409:400);if(error instanceof Error&&error.message==='changed')return fail('Another admin changed this booking. Reload it before editing.',409);console.error('Admin booking change failed; the original booking was retained.');return fail('The booking could not be saved. Please try again.',500);}
 }
 adminBookingEditor.post('/new',c=>save(c,null));

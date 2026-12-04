@@ -1,7 +1,7 @@
 import{prisma}from'./db.js';
 import type{Booking,QuickBooksExport,QuickBooksTicket,Prisma}from'./generated/prisma/client.js';
 import type{EstimateSnapshot}from'./estimates.js';
-import{digest,xml,parseXml,qbRequest,customerName}from'./quickbooks.js';
+import{digest,xml,parseXml,qbRequest,customerName,documentMarker}from'./quickbooks.js';
 import{bookingRef}from'./bookings.js';
 export type PaymentSnapshot=EstimateSnapshot&{payment:{bookingId:number;currency:string|null;paidAt:string;sourceHash:string;depositAccount:string;invoiceKey:string|null;invoiceTotalCents:number|null}};
 export const paymentRef=(id:number)=>'P'+id;
@@ -17,7 +17,7 @@ export async function collectPayments(since?:Date){
  const config=await prisma.quickBooksConnection.findUnique({where:{id:1}});if(!config?.paymentsEnabledAt||!config.depositAccount)return;
  const cutoff=since??config.paymentsEnabledAt;
  const existing=await prisma.quickBooksExport.findMany({where:{kind:'PAYMENT'},select:{number:true}});let cursor=0;
- for(;;){const bookings=await prisma.booking.findMany({where:{quickBooksExcluded:false,id:{gt:cursor},OR:[{status:'PAID',paidAt:{gte:cutoff}},{id:{in:existing.map(e=>e.number)}}]},orderBy:{id:'asc'},take:100});if(!bookings.length)break;cursor=bookings.at(-1)!.id;
+ for(;;){const bookings=await prisma.booking.findMany({where:{quickBooksExcluded:false,id:{gt:cursor},OR:[{status:'PAID',OR:[{paymentConfirmedAt:{gte:cutoff}},{paymentConfirmedAt:null,paidAt:{gte:cutoff}}]},{id:{in:existing.map(e=>e.number)}}]},orderBy:{id:'asc'},take:100});if(!bookings.length)break;cursor=bookings.at(-1)!.id;
   for(const b of bookings){const key='PAYMENT-'+b.id,old=await prisma.quickBooksExport.findUnique({where:{key}}),oldSnapshot=old?.snapshot as unknown as PaymentSnapshot|undefined;
    if(b.status!=='PAID'||!b.paidAt||!b.amountPaidCents||b.amountPaidCents<0){if(old)await prisma.quickBooksExport.update({where:{key},data:{status:'REVIEW',error:'Website payment was removed or changed. Reconcile the QuickBooks payment manually; no automatic refund or deletion.'}});continue;}
    if(oldSnapshot&&old?.status!=='WAITING'&&oldSnapshot.payment.sourceHash!==paymentSourceHash(b)){await prisma.quickBooksExport.update({where:{key},data:{status:'REVIEW',error:'Confirmed payment amount, date or customer changed. Reconcile the existing QuickBooks payment before further transfers.'}});continue;}
@@ -65,7 +65,7 @@ export async function paymentResponse(job:QuickBooksExport,ticket:QuickBooksTick
  let phase='payment-lookup',customerId=ticket.customerId;
  if(['customer','payment-balance'].includes(ticket.phase)){
   const ret=$('InvoiceRet'),doc=ret.first();
-  if(ret.length!==1||doc.children('TxnID').text()!==linked.txnId||doc.children('RefNumber').text()!==String(linked.number)||!doc.children('Memo').text().includes(`CCC website ${linked.key} ·`)||qbMoney(doc.children('TotalAmount').text())!==p.invoiceTotalCents||!doc.find('CustomerRef ListID').text())await review(job,'QuickBooks invoice identity or total differs. Payment needs review.');
+  if(ret.length!==1||doc.children('TxnID').text()!==linked.txnId||doc.children('RefNumber').text()!==String(linked.number)||!doc.children('Memo').text().includes(`CCC website ${documentMarker(linked)} ·`)||qbMoney(doc.children('TotalAmount').text())!==p.invoiceTotalCents||!doc.find('CustomerRef ListID').text())await review(job,'QuickBooks invoice identity or total differs. Payment needs review.');
   const fullName=doc.find('CustomerRef FullName').text();if(fullName&&fullName.toLowerCase()!==customerName(s).toLowerCase())await review(job,'QuickBooks invoice customer differs from this booking.');
   if(ticket.phase==='payment-balance'){
    if(doc.find('CustomerRef ListID').text()!==customerId||qbMoney(doc.children('BalanceRemaining').text())!==p.invoiceTotalCents)await review(job,'The QuickBooks invoice already has a payment or credit. Reconcile it before importing this payment to avoid double counting.');phase='payment-account';

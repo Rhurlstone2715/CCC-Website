@@ -1,3 +1,4 @@
+import {rowRewardPercent} from './quickbooks-reward-definitions.js';
 import{createHash,randomBytes,randomUUID}from'node:crypto';
 import{load}from'cheerio';
 import{prisma}from'./db.js';
@@ -15,18 +16,19 @@ export function validateSnapshot(s:EstimateSnapshot){
  if(cents.reduce((a,b)=>a+b,0)!==s.totalCents)throw Error('Document rows do not match its total. Review charges before syncing.');
  return cents;
 }
-export function documentXml(job:Pick<QuickBooksExport,'kind'|'number'|'snapshot'|'key'>,customerId:string,item:string,taxCode:string){
+export const documentMarker=(job:{key:string;externalGuid?:string|null})=>job.externalGuid?'DOC-'+job.externalGuid:job.key;
+export function documentXml(job:Pick<QuickBooksExport,'kind'|'number'|'snapshot'|'key'>&{externalGuid?:string|null},customerId:string,item:string,taxCode:string,rewards:Record<number,string>={}){
  const s=job.snapshot as unknown as EstimateSnapshot,amounts=validateSnapshot(s),kind=job.kind==='ESTIMATE'?'Estimate':'Invoice';
- const match=/^(\d{2}) ([A-Za-z]{3}) (\d{4})$/.exec(s.date),month=match?['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(match[2]):-1;
- if(!match||month<0)throw Error('Invalid document date');const date=`${match[3]}-${String(month+1).padStart(2,'0')}-${match[1]}`;
+ const match=/^(\d{1,2}) ([A-Za-z]{3}) (\d{4})$/.exec(s.date),month=match?['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].indexOf(match[2]):-1;
+ if(!match||month<0)throw Error('Invalid document date');const date=`${match[3]}-${String(month+1).padStart(2,'0')}-${String(Number(match[1])).padStart(2,'0')}`;
  if(new Date(date+'T12:00:00Z').toISOString().slice(0,10)!==date)throw Error('Invalid document date');
- const lines=s.rows.map((r,i)=>{if(!amounts[i]&&(i!==0||amounts.some(Boolean)))return '';const desc=[r.item,r.description,r.qty?`Quantity/duration: ${r.qty}`:'',r.rate?`Original rate: KYD ${r.rate}`:''].filter(Boolean).join(' — ').slice(0,4000);return `<${kind}LineAdd><ItemRef><FullName>${xml(item)}</FullName></ItemRef><Desc>${xml(desc)}</Desc><Quantity>1</Quantity><Rate>${(amounts[i]/100).toFixed(2)}</Rate><SalesTaxCodeRef><FullName>${xml(taxCode)}</FullName></SalesTaxCodeRef></${kind}LineAdd>`;}).join('');
- return qbRequest(`<${kind}AddRq requestID="${xml(job.key)}"><${kind}Add><CustomerRef><ListID>${xml(customerId)}</ListID></CustomerRef><TxnDate>${date}</TxnDate><RefNumber>${job.number}</RefNumber><Memo>${xml(`CCC website ${job.key} · ${s.bookingRef} · KYD`)}</Memo>${lines}</${kind}Add></${kind}AddRq>`);
+ const lines=s.rows.map((r,i)=>{if(!amounts[i]&&(i!==0||amounts.some(Boolean)))return '';const desc=[r.item,r.description,r.qty?`Quantity/duration: ${r.qty}`:'',r.rate?`Original rate: KYD ${r.rate}`:''].filter(Boolean).join(' — ').slice(0,4000);const percent=r.item==='Loyalty'?rowRewardPercent(r.description):undefined;const reward=percent?rewards[percent]:undefined;if(reward)return `<${kind}LineAdd><ItemRef><ListID>${xml(reward)}</ListID></ItemRef><Desc>${xml(desc)}</Desc><Amount>${(amounts[i]/100).toFixed(2)}</Amount><SalesTaxCodeRef><FullName>${xml(taxCode)}</FullName></SalesTaxCodeRef></${kind}LineAdd>`;return `<${kind}LineAdd><ItemRef><FullName>${xml(item)}</FullName></ItemRef><Desc>${xml(desc)}</Desc><Quantity>1</Quantity><Rate>${(amounts[i]/100).toFixed(2)}</Rate><SalesTaxCodeRef><FullName>${xml(taxCode)}</FullName></SalesTaxCodeRef></${kind}LineAdd>`;}).join('');
+ return qbRequest(`<${kind}AddRq requestID="${xml(job.key)}"><${kind}Add><CustomerRef><ListID>${xml(customerId)}</ListID></CustomerRef><TxnDate>${date}</TxnDate>${job.externalGuid?'':`<RefNumber>${job.number}</RefNumber>`}<Memo>${xml(`CCC website ${documentMarker(job)} · ${s.bookingRef} · KYD`)}</Memo>${job.externalGuid?`<ExternalGUID>${xml(job.externalGuid)}</ExternalGUID>`:''}${lines}</${kind}Add></${kind}AddRq>`);
 }
 export async function collectDocuments(since:Date){
  for(const kind of ['ESTIMATE','INVOICE']as const){let cursor=0;for(;;){
  const select={number:true,snapshot:true,totalCents:true}as const;
- const docs=kind==='ESTIMATE'?await prisma.estimate.findMany({where:{legacyNumber:null,booking:{quickBooksExcluded:false},createdAt:{gte:since},number:{gt:cursor}},orderBy:{number:'asc'},take:100,select}):await prisma.finalInvoice.findMany({where:{legacyNumber:null,booking:{quickBooksExcluded:false},createdAt:{gte:since},supersededAt:null,number:{gt:cursor}},orderBy:{number:'asc'},take:100,select});
+ const docs=kind==='ESTIMATE'?await prisma.estimate.findMany({where:{numberPending:false,legacyNumber:null,booking:{quickBooksExcluded:false},createdAt:{gte:since},number:{gt:cursor}},orderBy:{number:'asc'},take:100,select}):await prisma.finalInvoice.findMany({where:{numberPending:false,legacyNumber:null,booking:{quickBooksExcluded:false},createdAt:{gte:since},supersededAt:null,number:{gt:cursor}},orderBy:{number:'asc'},take:100,select});
  if(!docs.length)break;cursor=docs.at(-1)!.number;for(const d of docs){
   const key=`${kind}-${d.number}`,hash=digest(JSON.stringify(d.snapshot)),old=await prisma.quickBooksExport.findUnique({where:{key}});if(old?.hash===hash)continue;
   if(old){await prisma.quickBooksExport.update({where:{key},data:{status:'REVIEW',error:'Website document changed. Review the existing QuickBooks transaction before making adjustments.'}});continue;}

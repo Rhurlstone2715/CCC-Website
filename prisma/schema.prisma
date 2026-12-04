@@ -45,6 +45,7 @@ model User {
   rewardCreditCents  Int                 @default(0)
   // Pending registration only until the customer confirms their email.
   emailVerifiedAt    DateTime?
+  quickBooksSyncReadyAt DateTime?
   // Agreed at sign-up or on their profile to get offers and news; the date is when they agreed.
   marketingOptIn     Boolean             @default(false)
   marketingOptInAt   DateTime?
@@ -137,6 +138,7 @@ model Booking {
   contractSentAt  DateTime?
   paidAt          DateTime?
   amountPaidCents Int?
+  paymentConfirmedAt DateTime?
   paymentCurrency String? // Actual receipt currency; null requires confirmation before accounting export.
   // Structured copy of the checkout, sent alongside requestText.
   phone           String?
@@ -320,6 +322,7 @@ model EstimateCounter {
 }
 model Estimate {
   number Int @id
+  numberPending Boolean @default(false)
   legacyNumber Int?
   bookingId Int @unique
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
@@ -399,6 +402,7 @@ model BookingRevision {
 }
 model EstimateArchive {
  number Int @id
+ numberPending Boolean @default(false)
  legacyNumber Int?
  bookingId Int
  booking Booking @relation(fields:[bookingId],references:[id],onDelete:Cascade)
@@ -468,6 +472,7 @@ model EnRouteNotification {
 
 model FinalInvoice {
  number Int @unique
+ numberPending Boolean @default(false)
  legacyNumber Int?
  id Int @id @default(autoincrement())
  bookingId Int
@@ -520,6 +525,9 @@ model QuickBooksConnection {
  companyName String
  companyFile String?
  serviceItem String
+ managedNumbering Boolean @default(false)
+ customerSyncAt DateTime?
+ loyaltySync Boolean @default(false)
  depositAccount String?
  paymentsEnabledAt DateTime?
  testRequestedAt DateTime?
@@ -534,6 +542,7 @@ model QuickBooksTicket {
  hash String @id
  kydCurrencyId String?
  testOnly Boolean @default(false)
+ context Json?
  phase String @default("company")
  jobId Int?
  customerId String?
@@ -546,6 +555,9 @@ model QuickBooksExport {
  key String @unique
  kind String
  number Int
+ documentId Int?
+ parentListId String?
+ externalGuid String? @unique
  snapshot Json
  hash String
  status String @default("QUEUED")
@@ -554,6 +566,7 @@ model QuickBooksExport {
  error String?
  exportedAt DateTime?
  createdAt DateTime @default(now())
+ @@unique([kind,documentId])
  @@index([status,createdAt])
 }
 

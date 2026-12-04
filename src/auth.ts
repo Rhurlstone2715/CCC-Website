@@ -1,3 +1,4 @@
+import {markCustomerForQuickBooks} from './quickbooks-customer-ready.js';
 import{claimGuestBookings}from'./guest-booking-claims.js';
 import {queueAdminSignupNotices,deliverAdminPushNotifications} from "./admin-push.js";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
@@ -224,6 +225,7 @@ export async function useConfirmLink(token: string): Promise<number | null> {
   if (!confirmed) return null;
   void deliverAdminPushNotifications();
   await syncCompanyMembership(record.userId);
+  await markCustomerForQuickBooks(record.userId);
   await prisma.$transaction(tx=>claimGuestBookings(tx,record.userId),{timeout:15000});
   const verifiedUser = await prisma.user.findUniqueOrThrow({where:{id:record.userId}});
   await queueSignupAlert(verifiedUser, publicUrlForEmail());

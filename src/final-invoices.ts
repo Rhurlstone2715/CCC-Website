@@ -1,4 +1,4 @@
-import {documentNumber} from './document-numbers.js';
+import {documentNumber,privateDocumentNumber} from './document-numbers.js';
 import{PDFDocument}from'pdf-lib';
 import{loyaltyDiscountCents}from'./loyalty-tiers.js';
 import{watermarkPdf}from'./pdf-watermarks.js';
@@ -24,23 +24,25 @@ export async function queueFinalInvoice(id:number,version:string){
   if(!['APPROVED','PAID'].includes(b.status))return 'bad-transition';
   if(b.updatedAt.toISOString()!==version)return 'invoice-stale';
   const existing=await tx.finalInvoice.findUnique({where:{bookingId_bookingVersion:{bookingId:id,bookingVersion:b.updatedAt}}});
-  if(existing&&!existing.supersededAt)return 'invoice-queued';
+  if(existing&&!existing.supersededAt)return existing.numberPending?'invoice-number-pending':'invoice-queued';
   const snapshot=await estimateSnapshot(tx,b,0);snapshot.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});
   if(snapshot.totalCents===null||snapshot.rows.some(r=>r.rate==='TBC'||r.total==='TBC'))return 'invoice-unpriced';
   const paid=b.status==='PAID'?(b.amountPaidCents??0):0;
   await tx.finalInvoice.updateMany({where:{bookingId:id,supersededAt:null},data:{supersededAt:new Date()}});
-  const counter=await tx.invoiceCounter.upsert({where:{id:1},create:{id:1,lastNumber:6920},update:{lastNumber:{increment:1}}});
-  const saved=await tx.finalInvoice.create({data:{number:counter.lastNumber,bookingId:id,bookingVersion:b.updatedAt,snapshot:snapshot as unknown as Prisma.InputJsonValue,pdf:new Uint8Array(),totalCents:snapshot.totalCents,amountPaidCents:paid,emailRecipient:b.customerEmail}});
-  const pdf=await renderEstimatePdf(snapshot,false,undefined,{number:String(saved.number),amountPaidCents:paid});
+  const config=await tx.quickBooksConnection.findUnique({where:{id:1},select:{managedNumbering:true}});const numberPending=Boolean(config?.managedNumbering);
+  const allocated=numberPending?await privateDocumentNumber(tx,'INVOICE'):(await tx.invoiceCounter.upsert({where:{id:1},create:{id:1,lastNumber:6920},update:{lastNumber:{increment:1}}})).lastNumber;
+  snapshot.numberPending=numberPending;
+  const saved=await tx.finalInvoice.create({data:{number:allocated,numberPending,bookingId:id,bookingVersion:b.updatedAt,snapshot:snapshot as unknown as Prisma.InputJsonValue,pdf:new Uint8Array(),totalCents:snapshot.totalCents,amountPaidCents:paid,emailRecipient:b.customerEmail}});
+  const pdf=await renderEstimatePdf(snapshot,false,undefined,{number:saved.numberPending?'PENDING':String(saved.number),amountPaidCents:paid});
   await tx.finalInvoice.update({where:{id:saved.id},data:{pdf:new Uint8Array(pdf)}});
-  return 'invoice-queued';
+  return numberPending?'invoice-number-pending':'invoice-queued';
  },{timeout:30000,maxWait:15000});
 }
 let running=false;
 export async function deliverFinalInvoiceEmails(sender:typeof sendEmail=sendEmail){
  if(running||!customerEmailsEnabled())return;running=true;
  try{
-  const now=new Date();const jobs=await prisma.finalInvoice.findMany({where:{legacyNumber:null,emailSentAt:null,supersededAt:null,nextEmailAttemptAt:{lte:now}},orderBy:{id:'asc'},take:10});
+  const now=new Date();const jobs=await prisma.finalInvoice.findMany({where:{numberPending:false,legacyNumber:null,emailSentAt:null,supersededAt:null,nextEmailAttemptAt:{lte:now}},orderBy:{id:'asc'},take:10});
   for(const job of jobs){
    const claimed=await prisma.finalInvoice.updateMany({where:{id:job.id,emailSentAt:null,supersededAt:null,nextEmailAttemptAt:{lte:now}},data:{nextEmailAttemptAt:new Date(now.getTime()+120000)}});if(!claimed.count)continue;
    await prisma.$transaction(async tx=>{
@@ -62,6 +64,7 @@ finalInvoiceDocuments.get('/:id{[0-9]+}/invoices/:invoice',async c=>{
  const number=/^(\d+)\.pdf$/.exec(c.req.param('invoice'));if(!number)return c.notFound();
  const user=(await currentUser(c))!;if(mustConfirmEmail(user))return c.text('Confirm your email first.',403);
  const invoice=await prisma.finalInvoice.findFirst({where:{id:Number(number[1]),bookingId:Number(c.req.param('id')),...(user.role==='ADMIN'?{}:{booking:{userId:user.id},emailSentAt:{not:null}})}});if(!invoice)return c.notFound();
+ if(invoice.numberPending)return c.text('Invoice saved. Its number will be confirmed after the next QuickBooks sync.',202);
  c.header('Content-Type','application/pdf');c.header('Cache-Control','private, no-store');c.header('X-Content-Type-Options','nosniff');c.header('Content-Disposition',`attachment; filename="Cayman-Crane-Invoice-${documentNumber(invoice)}.pdf"`);return c.body(new Uint8Array(await watermarkPdf(invoice.pdf,'invoice')));
 });
 
@@ -69,8 +72,8 @@ finalInvoiceDocuments.get('/:id{[0-9]+}/invoices/:invoice',async c=>{
 // Confirmed payments, invoice identity and email-send status remain unchanged.
 export async function backfillInvoiceWatermarks(){
  let cursor=0,updated=0;
- for(;;){const invoices=await prisma.finalInvoice.findMany({where:{id:{gt:cursor}},orderBy:{id:'asc'},take:50,select:{id:true,number:true,legacyNumber:true,pdf:true,snapshot:true,amountPaidCents:true,totalCents:true}});if(!invoices.length)break;
-  for(const invoice of invoices){const snapshot=invoice.snapshot as unknown as EstimateSnapshot;const wordingChanged=snapshot.rows.some(row=>row.description.includes('; rounded to the nearest KYD $5'));const cleanSnapshot=invoiceWideDiscount({...snapshot,rows:snapshot.rows.map(row=>({...row,description:row.description.replace(/; rounded to the nearest KYD \$5/g,'')}))});const policyChanged=JSON.stringify(snapshot)!==JSON.stringify(cleanSnapshot);const numberingChanged=(await PDFDocument.load(invoice.pdf)).getTitle()!==`Cayman Crane Invoice #${documentNumber(invoice)}`;const pdf=wordingChanged||policyChanged||numberingChanged?await renderEstimatePdf(cleanSnapshot,false,undefined,{number:String(documentNumber(invoice)),amountPaidCents:invoice.amountPaidCents}):await watermarkPdf(invoice.pdf,'invoice');if(pdf!==invoice.pdf){await prisma.finalInvoice.update({where:{id:invoice.id},data:{pdf:new Uint8Array(pdf),...(wordingChanged||policyChanged?{snapshot:cleanSnapshot as unknown as Prisma.InputJsonValue,totalCents:cleanSnapshot.totalCents??invoice.totalCents}:{})}});updated++;}cursor=invoice.id;}
+ for(;;){const invoices=await prisma.finalInvoice.findMany({where:{id:{gt:cursor}},orderBy:{id:'asc'},take:50,select:{id:true,number:true,legacyNumber:true,numberPending:true,pdf:true,snapshot:true,amountPaidCents:true,totalCents:true}});if(!invoices.length)break;
+  for(const invoice of invoices){if(invoice.numberPending){cursor=invoice.id;continue;}const snapshot=invoice.snapshot as unknown as EstimateSnapshot;const wordingChanged=snapshot.rows.some(row=>row.description.includes('; rounded to the nearest KYD $5'));const cleanSnapshot=invoiceWideDiscount({...snapshot,rows:snapshot.rows.map(row=>({...row,description:row.description.replace(/; rounded to the nearest KYD \$5/g,'')}))});const policyChanged=JSON.stringify(snapshot)!==JSON.stringify(cleanSnapshot);const numberingChanged=(await PDFDocument.load(invoice.pdf)).getTitle()!==`Cayman Crane Invoice #${documentNumber(invoice)}`;const pdf=wordingChanged||policyChanged||numberingChanged?await renderEstimatePdf(cleanSnapshot,false,undefined,{number:String(documentNumber(invoice)),amountPaidCents:invoice.amountPaidCents}):await watermarkPdf(invoice.pdf,'invoice');if(pdf!==invoice.pdf){await prisma.finalInvoice.update({where:{id:invoice.id},data:{pdf:new Uint8Array(pdf),...(wordingChanged||policyChanged?{snapshot:cleanSnapshot as unknown as Prisma.InputJsonValue,totalCents:cleanSnapshot.totalCents??invoice.totalCents}:{})}});updated++;}cursor=invoice.id;}
  }
  console.info(`Invoice watermarks ready: ${updated} historical PDFs updated.`);return updated;
 }

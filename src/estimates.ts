@@ -1,4 +1,4 @@
-import {documentNumber} from './document-numbers.js';
+import {documentNumber,privateDocumentNumber} from './document-numbers.js';
 import {CREW_SERVICE_IDS} from "./staff-services.js";
 import {loyaltyDiscountCents} from "./loyalty-tiers.js";
 import {watermarkPdf} from './pdf-watermarks.js';
@@ -15,10 +15,10 @@ import { prisma } from './db.js';
 import type { Booking, Prisma } from './generated/prisma/client.js';
 import { COMPANY_EMAIL, customerEmailsEnabled, sendEmail } from './email.js';
 
-export const estimateMetadata = { number: true, legacyNumber:true, totalCents: true, emailSentAt: true, emailSuppressed:true } as const;
+export const estimateMetadata = { number: true, numberPending:true, legacyNumber:true, totalCents: true, emailSentAt: true, emailSuppressed:true } as const;
 export const DELIVERY_FEES: Record<string,number> = {'George Town':150,'7 Mile Beach':200,'West Bay':250,'Red Bay':200,'Prospect':200,'Spotts':200,'Savannah':250,'Bodden Town':300,'East End':350,'North Side':400};
 type Row = { item:string; description:string; qty:string; rate:string; total:string };
-export type EstimateSnapshot = { estimateOnly?:boolean; revisionOf?:number; paymentConfirmed?:boolean; number:number; bookingRef:string; date:string; customerName:string; company:string|null; billingAddress:string|null; email:string; phone:string|null; location:string; requestedStart:string; jobDetails:string|null; rows:Row[]; discountCents:number; deliveryCents:number|null; pricedSubtotalCents:number; totalCents:number|null };
+export type EstimateSnapshot = { numberPending?:boolean; estimateOnly?:boolean; revisionOf?:number; paymentConfirmed?:boolean; number:number; bookingRef:string; date:string; customerName:string; company:string|null; billingAddress:string|null; email:string; phone:string|null; location:string; requestedStart:string; jobDetails:string|null; rows:Row[]; discountCents:number; deliveryCents:number|null; pricedSubtotalCents:number; totalCents:number|null };
 const currency=(cents:number)=> (cents/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const asDate=(d:Date)=>d.toLocaleDateString('en-GB',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'});
 const term=(t:string)=>TERM_LABELS[t]||t;
@@ -136,7 +136,7 @@ export async function renderEstimatePdf(s:EstimateSnapshot,preview=false,receipt
    page.drawRectangle({x:510,y:706,width:60,height:16,color:rgb(1,1,1)});centered(invoice?'Invoice #':'Receipt #',510,570,74);
    page.drawRectangle({x:68,y:141,width:288,height:30,color:rgb(1,1,1)});write(invoice?'Thank you for choosing Cayman Crane.':'Thank you for your payment.',90,626,9);
   }
-  centered(receipt?.paidDate??s.date,441,504,96);const documentNumber=invoice?.number??receipt?.number??String(s.number);const documentSize=documentNumber.length>9?7:9;write(documentNumber,539.5-font.widthOfTextAtSize(documentNumber,documentSize)/2,96,documentSize);
+  centered(receipt?.paidDate??s.date,441,504,96);const documentNumber=(invoice?.number==='PENDING'?'Number pending':invoice?.number)??receipt?.number??(s.numberPending?'Number pending':String(s.number));const documentSize=documentNumber.length>9?7:9;write(documentNumber,539.5-font.widthOfTextAtSize(documentNumber,documentSize)/2,96,documentSize);
   for(const [i,line]of clientLines.slice(0,7).entries())write(line,61,213+i*10,9);
   if(clientLines.length>7)write('Full details continue in the item table.',61,284,7);
   centered(s.bookingRef,337.55,481.55,299);
@@ -151,7 +151,7 @@ export async function renderEstimatePdf(s:EstimateSnapshot,preview=false,receipt
    page.drawLine({start:{x:41,y:792-top+4},end:{x:575,y:792-top+4},thickness:.3,color:rgb(.8,.8,.8)});
   }
   const balance=s.totalCents===null?null:s.totalCents-(receipt?.amountPaidCents??0);
-  const footer=invoice?`INVOICE\nPayment received KYD $${currency(invoice.amountPaidCents)}\n${(s.totalCents??0)-invoice.amountPaidCents<0?'Credit':'Balance due'} KYD $${currency(Math.abs((s.totalCents??0)-invoice.amountPaidCents))}`:receipt?`${balance===0?'PAID IN FULL':'PAYMENT CONFIRMED'}\nEstimate #${s.number} · ${receipt.paidDate}\n${balance===null?'Booking total awaits confirmation.':balance<0?`Credit KYD $${currency(-balance)}`:`Remaining balance KYD $${currency(balance)}`}`:'PROVISIONAL ESTIMATE\nSubject to availability and acceptance.';
+  const footer=invoice?`INVOICE\nPayment received KYD $${currency(invoice.amountPaidCents)}\n${(s.totalCents??0)-invoice.amountPaidCents<0?'Credit':'Balance due'} KYD $${currency(Math.abs((s.totalCents??0)-invoice.amountPaidCents))}`:receipt?`${balance===0?'PAID IN FULL':'PAYMENT CONFIRMED'}\n${s.numberPending?'Estimate number pending':`Estimate #${s.number}`} · ${receipt.paidDate}\n${balance===null?'Booking total awaits confirmation.':balance<0?`Credit KYD $${currency(-balance)}`:`Remaining balance KYD $${currency(balance)}`}`:'PROVISIONAL ESTIMATE\nSubject to availability and acceptance.';
   wrap(footer,font,8,207).forEach((line,i)=>centered(line,120.6,337.55,(receipt||invoice?580:591)+i*10,8));
   write(receipt?'PAID KYD $':'TOTAL KYD $',399,638,11,true);write(receipt?'PAID USD $':'TOTAL USD $',399,666,11,true);
   if(index===pages.length-1){
@@ -162,23 +162,24 @@ export async function renderEstimatePdf(s:EstimateSnapshot,preview=false,receipt
   }else {write('Continued',516,638,9);write('Continued',516,666,9);}
   if(preview)write(invoice?'SAMPLE ONLY — NOT A CUSTOMER INVOICE':receipt?'SAMPLE ONLY — NOT A CUSTOMER RECEIPT':'SAMPLE ONLY — NOT A CUSTOMER ESTIMATE',317,150,8,true);
  }
- doc.setTitle(invoice?`Cayman Crane Invoice ${invoice.number==='PREVIEW'?'PREVIEW':'#'+invoice.number}`:receipt?`Cayman Crane Receipt ${receipt.number}`:`Cayman Crane Estimate ${s.number}`);doc.setSubject(`Booking ${s.bookingRef}`);doc.setAuthor('Cayman Crane Company');return watermarkPdf(await doc.save(),invoice?'invoice':receipt?'paid':'estimate');
+ doc.setTitle(invoice?`Cayman Crane Invoice ${invoice.number==='PENDING'?'— number pending':invoice.number==='PREVIEW'?'PREVIEW':'#'+invoice.number}`:receipt?`Cayman Crane Receipt ${receipt.number}`:`Cayman Crane Estimate ${s.numberPending?'PENDING':s.number}`);doc.setSubject(`Booking ${s.bookingRef}`);doc.setAuthor('Cayman Crane Company');return watermarkPdf(await doc.save(),invoice?'invoice':receipt?'paid':'estimate');
 }
 export async function createBookingEstimate(tx:Prisma.TransactionClient,b:Booking,revisionOf?:number){
  let allocated:number,legacyNumber:number|null=null;
- if(b.quickBooksExcluded){
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('ccc-legacy-estimate-number'))`;
-  const [current,archived]=await Promise.all([tx.estimate.aggregate({_min:{number:true}}),tx.estimateArchive.aggregate({_min:{number:true}})]);
-  allocated=Math.min(current._min.number??0,archived._min.number??0,0)-1;legacyNumber=revisionOf??0;
- }else{const counter=await tx.estimateCounter.upsert({where:{id:1},create:{id:1,lastNumber:525},update:{lastNumber:{increment:1}}});allocated=counter.lastNumber;}
- const snapshot=await estimateSnapshot(tx,b,legacyNumber??allocated);if(revisionOf){snapshot.revisionOf=revisionOf;snapshot.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});}snapshot.estimateOnly=b.status==='QUOTED';snapshot.paymentConfirmed=b.status==='PAID';const pdf=await renderEstimatePdf(snapshot);
- return tx.estimate.create({data:{number:allocated,legacyNumber,emailSuppressed:b.quickBooksExcluded,bookingId:b.id,snapshot:snapshot as unknown as Prisma.InputJsonValue,totalCents:snapshot.totalCents,pdf:new Uint8Array(pdf),emailRecipient:b.customerEmail},select:estimateMetadata});
+ const config=await tx.quickBooksConnection.findUnique({where:{id:1},select:{managedNumbering:true,customerSyncAt:true}});
+ if(!b.quickBooksExcluded&&b.userId&&config?.customerSyncAt)await tx.user.updateMany({where:{id:b.userId,role:'CUSTOMER',emailVerifiedAt:{not:null}},data:{quickBooksSyncReadyAt:new Date()}});
+ const numberPending=!b.quickBooksExcluded&&Boolean(config?.managedNumbering);
+ if(b.quickBooksExcluded||numberPending){allocated=await privateDocumentNumber(tx,'ESTIMATE');if(b.quickBooksExcluded)legacyNumber=revisionOf??0;}
+ else{const counter=await tx.estimateCounter.upsert({where:{id:1},create:{id:1,lastNumber:525},update:{lastNumber:{increment:1}}});allocated=counter.lastNumber;}
+
+ const snapshot=await estimateSnapshot(tx,b,numberPending?0:legacyNumber??allocated);snapshot.numberPending=numberPending;if(revisionOf){snapshot.revisionOf=revisionOf;snapshot.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});}snapshot.estimateOnly=b.status==='QUOTED';snapshot.paymentConfirmed=b.status==='PAID';const pdf=await renderEstimatePdf(snapshot);
+ return tx.estimate.create({data:{number:allocated,numberPending,legacyNumber,emailSuppressed:b.quickBooksExcluded,bookingId:b.id,snapshot:snapshot as unknown as Prisma.InputJsonValue,totalCents:snapshot.totalCents,pdf:new Uint8Array(pdf),emailRecipient:b.customerEmail},select:estimateMetadata});
 }
 let delivering=false;
 export async function deliverEstimateEmails(number?:number){
  if(delivering||!customerEmailsEnabled())return;delivering=true;
  try{
-  const jobs=await prisma.estimate.findMany({where:{legacyNumber:null,emailSuppressed:false,emailSentAt:null,nextEmailAttemptAt:{lte:new Date()},...(number?{number}:{})},orderBy:{number:'asc'},take:5});
+  const jobs=await prisma.estimate.findMany({where:{numberPending:false,legacyNumber:null,emailSuppressed:false,emailSentAt:null,nextEmailAttemptAt:{lte:new Date()},...(number?{number}:{})},orderBy:{number:'asc'},take:5});
   for(const job of jobs){const now=new Date();const claim=await prisma.estimate.updateMany({where:{number:job.number,emailSuppressed:false,emailSentAt:null,nextEmailAttemptAt:{lte:now}},data:{nextEmailAttemptAt:new Date(now.getTime()+120000)}});if(!claim.count)continue;
    const pdf=await watermarkPdf(job.pdf,'estimate');if(pdf!==job.pdf)await prisma.estimate.update({where:{number:job.number},data:{pdf:new Uint8Array(pdf)}});
    const s=job.snapshot as unknown as EstimateSnapshot;
@@ -192,6 +193,7 @@ export const estimates=new Hono<AppEnv>();estimates.use('*',requireCustomer);
 estimates.get('/:id{[0-9]+}/estimate.pdf',async c=>{
  const user=(await currentUser(c))!;if(mustConfirmEmail(user))return c.text('Confirm your email before downloading your estimate.',403);
  const estimate=await prisma.estimate.findFirst({where:{bookingId:Number(c.req.param('id')),...(user.role==='ADMIN'?{}:{booking:{userId:user.id}})}});if(!estimate)return c.notFound();
+ if(estimate.numberPending)return c.text('Your booking is saved. Your numbered estimate is being prepared and will be available here when ready.',202);
  c.header('Content-Type','application/pdf');c.header('Content-Disposition',`attachment; filename="Cayman-Crane-Estimate-${documentNumber(estimate)}.pdf"`);c.header('Cache-Control','private, no-store');c.header('X-Content-Type-Options','nosniff');return c.body(new Uint8Array(await watermarkPdf(estimate.pdf,'estimate')));
 });
 

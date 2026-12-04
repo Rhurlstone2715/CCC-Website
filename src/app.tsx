@@ -249,7 +249,7 @@ app.post("/api/bookings", bodyLimit({ maxSize: 256 * 1024, onError: c => c.json(
   if(user.role!=='ADMIN')await recordWebBooking();
   void deliverAdminPushNotifications();
   const ref = bookingRef(booking.id);
-  const estimateInfo = { estimateNumber: estimate.number, estimateUrl: `/account/bookings/${booking.id}/estimate.pdf` };
+  const estimateInfo = { estimateNumber: estimate.numberPending?null:estimate.number, estimatePending:estimate.numberPending, estimateUrl: `/account/bookings/${booking.id}/estimate.pdf` };
   await deliverEstimateEmails(estimate.number);
 
   // The page only shows "booking sent" on a 2xx. If Cayman Crane can't be
