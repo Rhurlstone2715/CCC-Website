@@ -164,7 +164,7 @@ export async function renderEstimatePdf(s:EstimateSnapshot,preview=false,receipt
  doc.setTitle(invoice?`Cayman Crane Invoice ${invoice.number==='PREVIEW'?'PREVIEW':'#'+invoice.number}`:receipt?`Cayman Crane Receipt ${receipt.number}`:`Cayman Crane Estimate ${s.number}`);doc.setSubject(`Booking ${s.bookingRef}`);doc.setAuthor('Cayman Crane Company');return watermarkPdf(await doc.save(),invoice?'invoice':receipt?'paid':'estimate');
 }
 export async function createBookingEstimate(tx:Prisma.TransactionClient,b:Booking,revisionOf?:number){
- const counter=await tx.estimateCounter.upsert({where:{id:1},create:{id:1,lastNumber:524},update:{lastNumber:{increment:1}}});
+ const counter=await tx.estimateCounter.upsert({where:{id:1},create:{id:1,lastNumber:525},update:{lastNumber:{increment:1}}});
  const snapshot=await estimateSnapshot(tx,b,counter.lastNumber);if(revisionOf){snapshot.revisionOf=revisionOf;snapshot.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});}snapshot.estimateOnly=b.status==='QUOTED';snapshot.paymentConfirmed=b.status==='PAID';const pdf=await renderEstimatePdf(snapshot);
  return tx.estimate.create({data:{number:counter.lastNumber,bookingId:b.id,snapshot:snapshot as unknown as Prisma.InputJsonValue,totalCents:snapshot.totalCents,pdf:new Uint8Array(pdf),emailRecipient:b.customerEmail},select:estimateMetadata});
 }

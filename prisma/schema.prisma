@@ -314,7 +314,7 @@ model PaymentProof {
 
 model EstimateCounter {
   id Int @id @default(1)
-  lastNumber Int @default(523)
+  lastNumber Int @default(524)
 }
 model Estimate {
   number Int @id
@@ -550,4 +550,11 @@ model QuickBooksExport {
  exportedAt DateTime?
  createdAt DateTime @default(now())
  @@index([status,createdAt])
+}
+
+model EstimateNumberRepair {
+ key String @id
+ status String @default("PENDING")
+ result Json?
+ updatedAt DateTime @updatedAt
 }

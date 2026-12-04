@@ -2,6 +2,7 @@
 // Run with `npm test`; needs TEST_DATABASE_URL (see .env.example).
 // test-env must stay the first import: it points Prisma at the test database.
 import "./test-env.js";
+import{correctParagonEstimateNumber,ESTIMATE_REPAIR_KEY}from'./estimate-number-correction.js';
 import{collectPayments,paymentRequest,paymentResponse,makePaymentSnapshot,paymentAddXml}from'./quickbooks-payments.js';
 import{xml as qbXml,parseXml as qbParse,digest as qbDigest,collectDocuments as qbCollect}from'./quickbooks.js';
 import{queueFinalInvoice,deliverFinalInvoiceEmails,backfillInvoiceWatermarks,invoiceWideDiscount}from'./final-invoices.js';
@@ -9,7 +10,7 @@ import{queueFinalInvoice,deliverFinalInvoiceEmails,backfillInvoiceWatermarks,inv
 import * as webPush from "web-push";
 import { deliverAdminPushNotifications, queueAdminSignupNotices } from "./admin-push.js";
 import { inventoryNow } from "./availability.js";
-import { deliverEstimateEmails, renderEstimatePdf, estimateSnapshot, type EstimateSnapshot } from "./estimates.js";
+import { deliverEstimateEmails, renderEstimatePdf, estimateSnapshot, createBookingEstimate, type EstimateSnapshot } from "./estimates.js";
 import {deliverReceiptEmails,queuePaidReceipt,refreshPaidDocumentBalances} from "./receipts.js";
 import {areaEta,enRouteText,notifyEnRoute} from './en-route.js';
 import {runRentalReminders} from "./rental-reminders.js";
@@ -184,7 +185,7 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
 
   beforeEach(async () => {
     signupPhone=100;
-    await prisma.$executeRawUnsafe('TRUNCATE "QuickBooksTicket", "QuickBooksExport", "QuickBooksConnection", "TrafficSeen", "TrafficMetric", "CompanyLogo", "AccountEmail", "Booking", "Session", "PasswordReset", "EmailVerification", "User", "Company", "Product", "RiggingOption", "Upload" RESTART IDENTITY CASCADE');
+    await prisma.$executeRawUnsafe('TRUNCATE "EstimateNumberRepair", "QuickBooksTicket", "QuickBooksExport", "QuickBooksConnection", "TrafficSeen", "TrafficMetric", "CompanyLogo", "AccountEmail", "Booking", "Session", "PasswordReset", "EmailVerification", "User", "Company", "Product", "RiggingOption", "Upload" RESTART IDENTITY CASCADE');
     await ensureCatalogSeeded();
     await prisma.invoiceCounter.updateMany({data:{lastNumber:6906}});
     globalThis.fetch = realFetch;
@@ -2758,6 +2759,29 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     await prisma.invoiceCounter.update({where:{id:1},data:{lastNumber:7000}});await prisma.estimateCounter.update({where:{id:1},data:{lastNumber:600}});
     for(const statement of inserts)await prisma.$executeRawUnsafe(statement);
     assert.equal((await prisma.invoiceCounter.findUniqueOrThrow({where:{id:1}})).lastNumber,7000);assert.equal((await prisma.estimateCounter.findUniqueOrThrow({where:{id:1}})).lastNumber,600);
+  });
+  test('Paragon estimate #557 is corrected to #525 with a matching PDF and consecutive #526/#527, without email or payment changes',async()=>{
+    await prisma.estimateNumberRepair.create({data:{key:ESTIMATE_REPAIR_KEY}});
+    const fields={customerName:'Ric Hurlstone',company:'Paragon Builders',customerEmail:'ric@test.ky',requestText:'',termsText:'',signature:'Ric',initials:'RH',agreedToTerms:true,paymentAck:true,status:'APPROVED' as const};
+    const b=await prisma.booking.create({data:fields});
+    const snapshot:EstimateSnapshot={number:557,bookingRef:'CCC-00001',date:'03 Dec 2026',customerName:b.customerName,company:b.company,billingAddress:null,email:b.customerEmail,phone:null,location:'George Town',requestedStart:'04 Dec 2026',jobDetails:null,rows:[{item:'Crane',description:'Test',qty:'1',rate:'100.00',total:'100.00'}],discountCents:0,deliveryCents:0,pricedSubtotalCents:10000,totalCents:10000};
+    await prisma.estimate.create({data:{number:557,bookingId:b.id,snapshot,pdf:new Uint8Array(await renderEstimatePdf(snapshot)),totalCents:10000,emailRecipient:b.customerEmail,emailSentAt:new Date()}});
+    await prisma.estimateCounter.upsert({where:{id:1},create:{id:1,lastNumber:557},update:{lastNumber:557}});
+    await prisma.quickBooksExport.create({data:{key:'ESTIMATE-557',kind:'ESTIMATE',number:557,snapshot,hash:'unsynced'}});
+    const result=await correctParagonEstimateNumber();assert.equal(result?.status,'APPLIED');
+    const corrected=await prisma.estimate.findUniqueOrThrow({where:{number:525}});assert.equal((corrected.snapshot as unknown as EstimateSnapshot).number,525);assert.equal((await PDFDocument.load(corrected.pdf)).getTitle(),'Cayman Crane Estimate 525');assert.equal(corrected.emailSuppressed,true);assert.equal(corrected.totalCents,10000);
+    assert.equal(await prisma.estimate.count({where:{number:557}}),0);assert.equal(await prisma.quickBooksExport.count({where:{key:'ESTIMATE-557'}}),0);assert.equal((await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'ESTIMATE-525'}})).status,'QUEUED');assert.equal((await prisma.booking.findUniqueOrThrow({where:{id:b.id}})).status,'APPROVED');assert.equal(await prisma.bookingRevision.count({where:{bookingId:b.id}}),1);
+    for(const expected of [526,527]){const next=await prisma.booking.create({data:fields});assert.equal((await prisma.$transaction(tx=>createBookingEstimate(tx,next))).number,expected);}
+    await correctParagonEstimateNumber();assert.equal((await prisma.estimateCounter.findUniqueOrThrow({where:{id:1}})).lastNumber,527);
+  });
+  test('Paragon numbering correction preserves occupied historical numbers and already-synced QuickBooks documents',async()=>{
+    await prisma.estimateNumberRepair.create({data:{key:ESTIMATE_REPAIR_KEY}});
+    const fields={customerName:'Ric Hurlstone',company:'Paragon Builders',customerEmail:'ric@test.ky',requestText:'',termsText:'',signature:'Ric',initials:'RH',agreedToTerms:true,paymentAck:true};
+    const b=await prisma.booking.create({data:fields}),other=await prisma.booking.create({data:{...fields,customerName:'Other customer'}});
+    const data={snapshot:{number:557},pdf:new Uint8Array(),emailRecipient:b.customerEmail};await prisma.estimate.create({data:{...data,number:557,bookingId:b.id}});await prisma.estimate.create({data:{...data,number:525,bookingId:other.id}});
+    assert.equal((await correctParagonEstimateNumber())?.status,'BLOCKED');assert.equal((await prisma.estimate.findUniqueOrThrow({where:{number:525}})).bookingId,other.id);assert.ok(await prisma.estimate.findUnique({where:{number:557}}));
+    await prisma.estimate.delete({where:{number:525}});await prisma.quickBooksExport.create({data:{key:'ESTIMATE-557',kind:'ESTIMATE',number:557,snapshot:{},hash:'saved',status:'SYNCED',txnId:'QB1'}});
+    assert.equal((await correctParagonEstimateNumber())?.status,'BLOCKED');assert.equal((await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'ESTIMATE-557'}})).txnId,'QB1');
   });
   test('QuickBooks setup is admin only and SOAP refuses invalid credentials/tickets and unsafe XML',async()=>{
     assert.equal((await app.request('/admin/quickbooks')).status,302);

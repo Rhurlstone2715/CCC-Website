@@ -1,3 +1,4 @@
+import {correctParagonEstimateNumber} from './estimate-number-correction.js';
 import{auditCompanyDirectory}from'./company-directory.js';
 import{startFinalInvoiceDelivery,backfillInvoiceWatermarks}from'./final-invoices.js';
 import {startRentalReminderDelivery} from './rental-reminders.js';
@@ -20,6 +21,7 @@ await backfillInvoiceWatermarks();
 await runConfiguredTransportRepair();
 await refreshPaidDocumentBalances();
 await runConfiguredDocumentCorrection();
+try{await correctParagonEstimateNumber();}catch{console.error("Estimate numbering correction could not finish; existing documents remain unchanged. Check Admin QuickBooks.");}
 const googleCalendarTimer = startGoogleCalendarSync();
 const accountEmailTimer = startAccountEmailDelivery();
 const estimateEmailTimer = startEstimateEmailDelivery();
