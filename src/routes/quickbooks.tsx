@@ -87,7 +87,14 @@ quickBooksSoap.post('/',async c=>{
   if(status!=='0'&&!(status==='500'&&['customer','lookup'].includes(ticket.phase))){await fail(`QuickBooks rejected ${ticket.phase} (code ${status||'unknown'}). Check company, item, currency and non-taxable code settings.`);return respond('-1');}
   let phase='pick',customerId=ticket.customerId;
   if(ticket.phase==='company'){const name=response('CompanyRet CompanyName').first().text();if(name!==config.companyName){await fail('Company name does not match. Select the correct QuickBooks company file.');return respond('-1');}phase='preferences';}
-  else if(ticket.phase==='preferences'){const currency=response('HomeCurrencyRef FullName').first().text();if(!/^(KYD|Cayman Islands Dollar)$/i.test(currency)){await fail('QuickBooks home currency could not be confirmed as KYD. Transfers paused to avoid currency errors.');return respond('-1');}phase='item';}
+  else if(ticket.phase==='preferences'){
+   const currency=response('HomeCurrencyRef FullName').first().text().trim();
+   // Setup requires the administrator's KYD confirmation. Some Desktop files omit
+   // HomeCurrencyRef; that omission must not override the confirmed KYD workflow.
+   if(!currency&&!response('PreferencesRet').length){await fail('QuickBooks did not return company preferences. Retry Update Selected.');return respond('-1');}
+   if(currency&&!/^(KYD|Cayman Islands Dollars?)$/i.test(currency)){await fail(`QuickBooks explicitly reports a different home currency (${currency.slice(0,64)}). Configure KYD customer accounting before transferring KYD documents.`);return respond('-1');}
+   phase='item';
+  }
   else if(ticket.phase==='item'){if(response('ItemServiceRet').length!==1||response('ItemServiceRet IsActive').text()==='false'){await fail('Configured Service item is missing or inactive.');return respond('-1');}phase='tax';}
   else if(ticket.phase==='tax'){if(response('SalesTaxCodeRet').length!==1||response('SalesTaxCodeRet IsTaxable').text()!=='false'){await fail('Configured sales tax code must exist and be non-taxable.');return respond('-1');}}
   else if(['customer','customer-add'].includes(ticket.phase)){

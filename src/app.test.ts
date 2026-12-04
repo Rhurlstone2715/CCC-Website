@@ -2763,6 +2763,14 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     await qbCollect(new Date(0));assert.equal(await prisma.quickBooksExport.count(),1);
     await prisma.finalInvoice.update({where:{number:6907},data:{snapshot:{...snapshot,totalCents:10000}}});await qbCollect(new Date(0));assert.equal((await prisma.quickBooksExport.findUniqueOrThrow({where:{key:'INVOICE-6907'}})).status,'REVIEW');
   });
+  test('QuickBooks missing home currency metadata uses the admin-confirmed KYD workflow',async()=>{
+    await prisma.quickBooksConnection.create({data:{id:1,username:'test-kyd-confirmed',passwordHash:'unused',companyName:'Cayman Crane Company',serviceItem:'Website',taxCode:'NON'}});
+    for(const preferences of ['<PreferencesRet><MultiCurrencyPreferences><IsMultiCurrencyOn>false</IsMultiCurrencyOn></MultiCurrencyPreferences></PreferencesRet>','<PreferencesRet><HomeCurrencyRef><FullName> Cayman Islands Dollars </FullName></HomeCurrencyRef></PreferencesRet>']){
+      const token='currency-'+randomUUID();await prisma.quickBooksTicket.create({data:{hash:qbDigest(token),phase:'preferences',expiresAt:new Date(Date.now()+60000)}});
+      const r=await app.request('/api/quickbooks',{method:'POST',body:`<Envelope><Body><receiveResponseXML><ticket>${token}</ticket><response>${qbXml('<QBXML><QBXMLMsgsRs><PreferencesQueryRs statusCode="0">'+preferences+'</PreferencesQueryRs></QBXMLMsgsRs></QBXML>')}</response></receiveResponseXML></Body></Envelope>`});
+      assert.doesNotMatch(await r.text(),/>-1</);assert.equal((await prisma.quickBooksTicket.findUniqueOrThrow({where:{hash:qbDigest(token)}})).phase,'item');assert.equal(await prisma.quickBooksExport.count(),0);
+    }
+  });
   test('QuickBooks rejects wrong company files, non-KYD currency and number collisions without overwrites',async()=>{
     await prisma.quickBooksConnection.create({data:{id:1,username:'test',passwordHash:'unused',companyName:'Cayman Crane Company',serviceItem:'Website',taxCode:'NON',enabledAt:new Date(0)}});
     const call=async(phase:string,inner:string)=>{const token='test-'+randomUUID();await prisma.quickBooksTicket.create({data:{hash:qbDigest(token),phase,expiresAt:new Date(Date.now()+60000)}});const r=await app.request('/api/quickbooks',{method:'POST',body:`<Envelope><Body><receiveResponseXML><ticket>${token}</ticket><response>${qbXml('<QBXML><QBXMLMsgsRs><Response statusCode="0">'+inner+'</Response></QBXMLMsgsRs></QBXML>')}</response></receiveResponseXML></Body></Envelope>`});assert.match(await r.text(),/>-1</);};
