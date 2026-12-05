@@ -14,3 +14,6 @@
 .washer-addon-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.washer-addon-grid button{white-space:normal}@media(max-width:680px){.washer-addon-grid{grid-template-columns:1fr}}
 
 #catalog{scroll-margin-top:0}
+
+/* Match category titles to the site's red brand accents. */
+.rental-category-copy h3,#catalogTitle,.socket-category-heading{color:var(--red);font-weight:800}
