@@ -9,8 +9,8 @@
     const dialog = document.createElement('dialog');
     dialog.id = 'newYearGreeting'; dialog.className = 'new-year-greeting';
     dialog.setAttribute('aria-labelledby', 'newYearTitle');
-    dialog.innerHTML = `<div class="new-year-card"><canvas class="new-year-fireworks" aria-hidden="true"></canvas><div class="new-year-shade" aria-hidden="true"></div>
-      <div class="new-year-copy"><img class="new-year-logo" src="/assets/cayman-crane-logo.png" alt="Cayman Crane Company" width="1368" height="1140"/>
+    dialog.innerHTML = `<div class="new-year-card"><img class="new-year-logo" src="/assets/cayman-crane-logo.png" alt="Cayman Crane Company" width="1368" height="1140"/><canvas class="new-year-fireworks" aria-hidden="true"></canvas><div class="new-year-shade" aria-hidden="true"></div>
+      <div class="new-year-copy">
       <p class="new-year-eyebrow">TO OUR VALUED CUSTOMERS</p><h2 id="newYearTitle">Happy<br/>New Year</h2><p class="new-year-number" aria-label="2027">2027</p>
       <p class="new-year-thanks">Thank you for your continued<br class="new-year-wide"/> trust and support.</p><p class="new-year-wishes">Wishing you and your families a year of happiness, good health and prosperity.</p>
       <p class="new-year-signature">Here’s to reaching new heights together.</p><p class="new-year-from">From all of us at Cayman Crane Company</p><p class="new-year-website">www.caymancrane.com</p></div>

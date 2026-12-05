@@ -27,3 +27,13 @@
 .new-year-logo{filter:drop-shadow(0 1px 1px #ffffff25)}
 .new-year-card{min-height:710px}
 @media(max-width:700px){.new-year-card{min-height:700px}}
+/* Large centered brand watermark, behind both the fireworks and greeting. */
+.new-year-card>.new-year-logo{position:absolute;z-index:0;left:50%;top:50%;transform:translate(-50%,-50%);width:540px;height:435px;max-width:none;margin:0;padding:0;background:transparent;opacity:.48;pointer-events:none;filter:none}
+.new-year-fireworks{z-index:1}
+.new-year-shade{z-index:2;background:linear-gradient(90deg,#07101ebf 0%,#07101e80 34%,#07101e15 62%,transparent 100%)}
+.new-year-copy,.new-year-machine{z-index:3}
+.new-year-card::after{z-index:4}
+.new-year-close{z-index:6}
+.new-year-pause{z-index:5}
+.new-year-copy{padding-top:114px}
+@media(max-width:700px){.new-year-card>.new-year-logo{width:396px;height:330px;opacity:.42}.new-year-copy{padding-top:108px}}
