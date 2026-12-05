@@ -5,7 +5,7 @@
 .new-year-fireworks{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .new-year-shade{position:absolute;inset:0;background:linear-gradient(90deg,#07101ef5 0%,#07101edb 34%,#07101e33 62%,transparent 100%);z-index:1;pointer-events:none}
 .new-year-copy{position:relative;z-index:2;width:58%;padding:34px 0 36px 46px;box-sizing:border-box;text-align:left}
-.new-year-logo{display:block;width:106px;height:88px;object-fit:contain;margin:0 0 22px;background:#f6eddd;border-radius:5px;padding:6px;box-sizing:border-box}
+.new-year-logo{display:block;width:180px;height:145px;object-fit:contain;margin:0 0 18px;background:transparent;border-radius:0;padding:0;box-sizing:border-box}
 .new-year-eyebrow{font:600 10px/1.5 Arial,sans-serif;letter-spacing:2.8px;color:#d9c395;margin:0 0 14px}
 .new-year-copy h2{font:normal 65px/.96 Georgia,serif;letter-spacing:-2px;color:#fff4db;margin:0}
 .new-year-number{font:normal 98px/1.1 Georgia,serif;letter-spacing:2px;color:#edcb84;margin:2px 0 16px;text-shadow:0 0 24px #d5ab4930}
@@ -18,8 +18,12 @@
 .new-year-close{position:absolute;z-index:5;top:8px;right:8px;display:grid;place-items:center;width:44px;height:44px;border:1px solid #dac18c;border-radius:50%;background:#091320;color:#fff1d3;font:normal 30px/1 Arial,sans-serif;cursor:pointer}
 .new-year-pause{position:absolute;z-index:4;right:24px;bottom:19px;border:1px solid #d9c39566;border-radius:16px;background:#07101ebf;color:#e5d1aa;font:normal 11px/1.2 Arial,sans-serif;padding:7px 12px;cursor:pointer}
 .new-year-pause:disabled{cursor:default}.new-year-close:focus-visible,.new-year-pause:focus-visible{outline:3px solid #fff;outline-offset:3px}
-@media(max-width:700px){.new-year-greeting{width:calc(100vw - 24px)}.new-year-card{aspect-ratio:3/4;min-height:560px}.new-year-copy{padding:27px 0 30px 26px;width:64%}.new-year-logo{width:83px;height:69px;margin-bottom:22px}.new-year-eyebrow{font-size:8px;letter-spacing:1.4px;white-space:nowrap}.new-year-copy h2{font-size:43px;letter-spacing:-1.5px}.new-year-number{font-size:70px;margin-bottom:20px}.new-year-thanks{font-size:13px;max-width:185px}.new-year-wishes{font-size:12px;max-width:175px}.new-year-signature{font-size:13px;max-width:175px}.new-year-from{font-size:10px;max-width:165px}.new-year-website{font-size:9px;letter-spacing:.4px}.new-year-machine{width:46%;height:70%;bottom:53px;right:12px}.new-year-wide{display:none}.new-year-pause{right:20px;bottom:21px}}
+@media(max-width:700px){.new-year-greeting{width:calc(100vw - 24px)}.new-year-card{aspect-ratio:3/4;min-height:560px}.new-year-copy{padding:27px 0 30px 26px;width:64%}.new-year-logo{width:132px;height:110px;margin-bottom:18px}.new-year-eyebrow{font-size:8px;letter-spacing:1.4px;white-space:nowrap}.new-year-copy h2{font-size:43px;letter-spacing:-1.5px}.new-year-number{font-size:70px;margin-bottom:20px}.new-year-thanks{font-size:13px;max-width:185px}.new-year-wishes{font-size:12px;max-width:175px}.new-year-signature{font-size:13px;max-width:175px}.new-year-from{font-size:10px;max-width:165px}.new-year-website{font-size:9px;letter-spacing:.4px}.new-year-machine{width:46%;height:70%;bottom:53px;right:12px}.new-year-wide{display:none}.new-year-pause{right:20px;bottom:21px}}
 @media(max-width:360px){.new-year-copy h2{font-size:37px}.new-year-copy{padding-left:23px}.new-year-machine{width:43%;right:8px}.new-year-copy{width:67%}}
 /* Keep the card inside narrow dialogs when minimum height overrides its aspect ratio. */
 .new-year-card{width:100%;box-sizing:border-box}
 @media(max-width:700px){.new-year-card{min-height:640px}.new-year-copy{width:64%}.new-year-thanks,.new-year-wishes,.new-year-signature{max-width:160px}.new-year-from{max-width:150px}}
+
+.new-year-logo{filter:drop-shadow(0 1px 1px #ffffff25)}
+.new-year-card{min-height:710px}
+@media(max-width:700px){.new-year-card{min-height:700px}}
