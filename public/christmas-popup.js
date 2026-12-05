@@ -1,4 +1,5 @@
 (() => {
+  if (window.cccSeasonalGreeting?.() !== 'christmas') return;
   if (window.top !== window.self || document.getElementById('christmasGreeting')) return;
   const image = new Image();
   image.src = '/assets/christmas/customer-greeting-2026.webp';
