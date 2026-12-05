@@ -1,0 +1,5 @@
+.christmas-greeting{box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;border:0;border-radius:8px;background:#f6e9d5;width:min(960px,calc(100vw - 24px),calc((100dvh - 32px)*1.5));max-width:none;max-height:calc(100dvh - 32px);overflow:visible;box-shadow:0 20px 80px #0008}
+.christmas-greeting::backdrop{background:rgba(12,14,17,.76)}
+.christmas-greeting img{display:block;width:100%;height:auto;border-radius:8px}
+.christmas-greeting-close{position:absolute;z-index:1;top:8px;right:8px;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;border:2px solid white;border-radius:50%;background:#fff;color:#65100e;font:normal 32px/1 Arial,sans-serif;cursor:pointer;box-shadow:0 2px 12px #0004}
+.christmas-greeting-close:hover{background:#f5e8d7}.christmas-greeting-close:focus-visible{outline:3px solid #17181a;outline-offset:3px}
