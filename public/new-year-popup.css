@@ -37,3 +37,12 @@
 .new-year-pause{z-index:5}
 .new-year-copy{padding-top:114px}
 @media(max-width:700px){.new-year-card>.new-year-logo{width:396px;height:330px;opacity:.42}.new-year-copy{padding-top:108px}}
+/* Transparent artwork with a fine gold frame. */
+.new-year-greeting{background:transparent;box-shadow:none}
+.new-year-greeting::backdrop{background:rgba(4,8,15,.80);backdrop-filter:blur(6px)}
+.new-year-card{background:transparent}
+.new-year-shade{display:none}
+.new-year-card::after{border:2px solid #d8b56b;box-shadow:inset 0 0 14px #d8b56b12,0 0 10px #d8b56b16}
+.new-year-copy{text-shadow:0 2px 5px #000,0 0 15px #000b}
+.new-year-number{text-shadow:0 2px 7px #000,0 0 22px #edcb8433}
+.new-year-close,.new-year-pause{background:transparent;border-color:#d8b56b;color:#ffe8b5;text-shadow:0 1px 4px #000}
