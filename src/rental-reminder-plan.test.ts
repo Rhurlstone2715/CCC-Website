@@ -1,5 +1,5 @@
 import assert from'node:assert/strict';import{test}from'node:test';
-import{planRentalReminders,reminderRecipientVerified,type ReminderBooking,type ReminderProduct}from'./rental-reminder-plan.js';
+import{weeklyMonthlyLines,planRentalReminders,reminderRecipientVerified,type ReminderBooking,type ReminderProduct}from'./rental-reminder-plan.js';
 import{rentalReminderEmail}from'./rental-reminder-email.js';
 const mixer:ReminderProduct={id:'mixer',name:'Mixer',category:'Tools',rates:{daily:40,weekly:175,monthly:600},delivery:true,operatorService:false,setPart:null,addOns:[],extra:{},hidden:false};
 const b:ReminderBooking={id:1,status:'APPROVED',rentalReturnedAt:null,userId:1,customerName:'Sample',customerEmail:'sample@example.com',scheduleStart:new Date('2026-12-01'),scheduleEnd:new Date('2026-12-04'),rentalCollection:'delivery',siteAddress:'Sample site',area:'George Town',items:[{id:'mixer',name:'Mixer',term:'weekly',qty:2,periods:3,rate:175,amount:1050,operator:false}]};
@@ -29,3 +29,5 @@ test('date changes replace event keys while rates, quantities and address refres
 test('only the linked verified customer email is a recipient',()=>{
  const u={id:1,role:'CUSTOMER' as const,email:b.customerEmail,emailVerifiedAt:new Date()};assert.ok(reminderRecipientVerified(b,u));assert.ok(!reminderRecipientVerified(b,null));assert.ok(!reminderRecipientVerified(b,{...u,emailVerifiedAt:null}));assert.ok(!reminderRecipientVerified(b,{...u,email:'other@example.com'}));assert.ok(!reminderRecipientVerified(b,{...u,role:'ADMIN'}));
 });
+
+test('returned brace lines no longer generate pickup reminders while other rentals remain eligible',()=>{const lines=[{id:'plumwall',term:'monthly',qty:165,operator:false,inventoryReturnedAt:'2026-12-08T01:03:54Z'},{id:'mixer',term:'weekly',qty:1,operator:false}];assert.deepEqual(weeklyMonthlyLines(lines).map(i=>i.id),['mixer']);});

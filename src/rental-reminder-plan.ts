@@ -9,7 +9,7 @@ type Recipient=Pick<User,'id'|'role'|'email'|'emailVerifiedAt'>;
 export type ReminderProduct=Pick<Product,'id'|'name'|'category'|'rates'|'delivery'|'operatorService'|'setPart'|'addOns'|'extra'|'hidden'>;
 export type ReminderPlan={key:string;bookingId:number;kind:ReminderKind;endDate:string;recipient:string;dueAt:Date;expiresAt:Date;input:RentalReminderInput};
 export const reminderRecipientVerified=(b:ReminderBooking,user:Recipient|null)=>Boolean(user&&user.id===b.userId&&user.role==='CUSTOMER'&&user.emailVerifiedAt&&user.email.toLowerCase()===b.customerEmail.trim().toLowerCase());
-export function weeklyMonthlyLines(items:unknown):PricedLine[]{return Array.isArray(items)?items.filter((i):i is PricedLine=>Boolean(i&&typeof i==='object'&&!i.operator&&['weekly','monthly'].includes(i.term)&&typeof i.id==='string'&&Number.isInteger(i.qty)&&i.qty>0)):[];}
+export function weeklyMonthlyLines(items:unknown):PricedLine[]{return Array.isArray(items)?items.filter((i):i is PricedLine=>Boolean(i&&typeof i==='object'&&!i.operator&&!(typeof i.inventoryReturnedAt==='string'&&Number.isFinite(Date.parse(i.inventoryReturnedAt)))&&['weekly','monthly'].includes(i.term)&&typeof i.id==='string'&&Number.isInteger(i.qty)&&i.qty>0)):[];}
 export function confirmedReminderEnd(b:ReminderBooking,line:PricedLine){
  if(line.sessionStart||line.sessionEnd){const w=sessionWindow(line);return w?new Date(w.end-1-18000000).toISOString().slice(0,10):null;}
  return b.scheduleStart&&b.scheduleEnd&&b.scheduleEnd>=b.scheduleStart?b.scheduleEnd.toISOString().slice(0,10):null;

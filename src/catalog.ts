@@ -148,7 +148,7 @@ export async function catalogScript(): Promise<string> {
 
 // ---- Pricing booking lines on the server ----
 
-export type CartItem = { id: string; term: string; qty: number; periods?:number;sessionStart?:string;sessionEnd?:string };
+export type CartItem = { id: string; term: string; qty: number; periods?:number;sessionStart?:string;sessionEnd?:string;inventoryReturnedAt?:string };
 export type PricedLine = { id: string; name: string; term: string; qty: number; rate: number | null; amount: number | null; operator: boolean; periods?:number; sessionStart?:string; sessionEnd?:string; amountOverride?:boolean; fuelType?: string };
 
 const toCents = (dollars: number) => Math.round(dollars * 100);

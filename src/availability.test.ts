@@ -1,3 +1,4 @@
+import {parseDetails} from './bookings.js';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {allocations,peak,rentalHours} from './availability.js';
@@ -16,3 +17,12 @@ test('rental windows cover four-hour minimums, seven-day weeks, thirty-day month
  const [row]=allocations([{id:'boom',term:'hourly',qty:4}],{...schedule,scheduleStart:new Date('2030-01-02Z'),scheduleEnd:new Date('2030-01-04Z')},map);
  assert.equal(row.start,Date.parse('2030-01-02T05:00:00Z'));assert.equal(row.end,Date.parse('2030-01-05T05:00:00Z'));
 });
+test('confirmed item returns release only that product and retain its historical allocation',()=>{
+ const returned='2030-01-02T13:00:00Z';
+ const rows=allocations([{id:'brace',term:'weekly',qty:165,inventoryReturnedAt:returned},{id:'boom',term:'weekly',qty:1}],schedule,map);
+ assert.equal(rows[0].qty,165);assert.equal(rows[0].end,Date.parse(returned));assert.equal(rows[1].end-rows[1].start,168*3600000);
+ assert.equal(rows.filter(r=>r.start<=Date.parse(returned)&&r.end>Date.parse(returned)).length,1);
+ assert.equal(allocations([{id:'brace',term:'weekly',qty:165,inventoryReturnedAt:'invalid'}],schedule,map)[0].end,rows[1].end);
+});
+
+test('checkout cannot forge inventory return metadata',()=>{const d=parseDetails({items:[{id:'brace',term:'daily',qty:350,inventoryReturnedAt:'2000-01-01T00:00:00Z'}]});assert.equal(d.items[0].inventoryReturnedAt,undefined);});

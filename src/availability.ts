@@ -21,7 +21,15 @@ export function rentalHours(term:string,qty:number){return term==='hourly'?Math.
 export function allocations(items:CartItem[],s:Schedule,map:Map<string,{id:string;operatorService:boolean}>,overrideStart?:number):Allocation[]{
  const start=overrideStart??startTime(s);if(start===null)return [];
  const scheduledEnd=s.scheduleStart?Date.parse(`${(s.scheduleEnd??s.scheduleStart).toISOString().slice(0,10)}T00:00:00-05:00`)+DAY:null;
- return items.flatMap(i=>{const p=map.get(i.id),window=sessionWindow(i),offset=overrideStart===undefined?0:overrideStart-(startTime(s)??overrideStart);return !p||p.operatorService?[]:window?[{id:p.id,start:window.start+offset,end:window.end+offset,qty:i.term==='hourly'?1:i.qty}]:[{id:p.id,start,end:overrideStart===undefined&&scheduledEnd!==null?Math.max(start+DAY,scheduledEnd):start+rentalHours(i.term,i.qty)*(i.periods??1)*HOUR,qty:i.term==='hourly'?1:i.qty}];});
+ return items.flatMap(i=>{
+  const p=map.get(i.id);if(!p||p.operatorService)return [];
+  const window=sessionWindow(i),offset=overrideStart===undefined?0:overrideStart-(startTime(s)??overrideStart);
+  const allocation={id:p.id,start:window?window.start+offset:start,end:window?window.end+offset:overrideStart===undefined&&scheduledEnd!==null?Math.max(start+DAY,scheduledEnd):start+rentalHours(i.term,i.qty)*(i.periods??1)*HOUR,qty:i.term==='hourly'?1:i.qty};
+  // Return metadata is written by inventory maintenance, never accepted from checkout.
+  const returned=typeof i.inventoryReturnedAt==='string'?Date.parse(i.inventoryReturnedAt):NaN;
+  if(overrideStart===undefined&&Number.isFinite(returned))allocation.end=Math.min(allocation.end,returned);
+  return allocation.end>allocation.start?[allocation]:[];
+ });
 }
 export function peak(rows:Allocation[]){
  const events=rows.flatMap(r=>[{time:r.start,qty:r.qty},{time:r.end,qty:-r.qty}]).sort((a,b)=>a.time-b.time||a.qty-b.qty);

@@ -254,6 +254,8 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
   });
 
   test('assistant date checks respect stock and private booking lookups respect ownership',async()=>{
+    await prisma.product.update({where:{id:'plumwall'},data:{availableQuantity:300}}); // Explicit capacity fixture.
+
     const cookie=await signup();const user=await prisma.user.findUniqueOrThrow({where:{email:'kim@example.com'}});
     const b=await prisma.booking.create({data:{customerName:user.name,customerEmail:user.email,requestText:'Braces',termsText:'Terms',signature:user.name,initials:'KE',agreedToTerms:true,paymentAck:true,userId:user.id,status:'APPROVED',startDate:new Date('2030-01-10'),startTime:'09:00',items:[{id:'plumwall',name:'ICF braces',term:'daily',qty:250,periods:7,rate:1,amount:250,operator:false}]}});
     const check=(qty:number)=>req('/api/assistant/availability',{json:{productId:'plumwall',date:'2027-01-10',time:'09:00',term:'daily',qty,periods:7}});
@@ -779,6 +781,8 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
   });
 
   test("admin multi-day quantities use stock units rather than days and conflicts roll back revisions",async()=>{
+    await prisma.product.update({where:{id:'plumwall'},data:{availableQuantity:300}}); // Explicit capacity fixture.
+
     const admin=await makeAdmin();const form={customerName:'Manual customer',customerEmail:'manual@example.com',startDate:'2030-10-01',startTime:'08:00',area:'George Town',siteAddress:'Brace job',items:JSON.stringify([{id:'plumwall',term:'daily',qty:100,periods:3,rate:2}])};
     assert.match((await req('/admin/bookings/new',{cookie:admin,form})).headers.get('location')!,/booking-created/);const b=await prisma.booking.findFirstOrThrow();assert.equal(b.estimateCents,60000);
     const second={...form,items:JSON.stringify([{id:'plumwall',term:'daily',qty:200,periods:1,rate:2}])};assert.match((await req('/admin/bookings/new',{cookie:admin,form:second})).headers.get('location')!,/booking-created/);
@@ -925,9 +929,18 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     const after=await inventoryNow(prisma,Date.parse('2030-06-25T17:00:00Z'));assert.deepEqual(after.national1400,{total:1,available:1});
     assert.equal((await prisma.booking.findFirstOrThrow()).status,'PAID');assert.equal((await prisma.booking.findFirstOrThrow()).amountPaidCents,10000);
     assert.equal((await prisma.product.findUniqueOrThrow({where:{id:'national1400'}})).availableQuantity,1);
-    const inventory=await req('/api/inventory');assert.equal(inventory.status,200);assert.match(inventory.headers.get('cache-control')!,/no-store/);assert.equal((await inventory.json()).inventory.plumwall.total,300);
+    const inventory=await req('/api/inventory');assert.equal(inventory.status,200);assert.match(inventory.headers.get('cache-control')!,/no-store/);assert.equal((await inventory.json()).inventory.plumwall.total,350);
   });
 
+  test('ICF stock correction releases confirmed brace returns without changing other rentals or money',async()=>{
+    const fields={customerName:'Brace customer',customerEmail:'braces@example.test',requestText:'',termsText:'Terms',signature:'B',initials:'B',agreedToTerms:true,paymentAck:true,status:'PAID' as const,amountPaidCents:33000,paidAt:new Date('2026-12-01T12:00Z'),startDate:new Date('2026-12-01'),startTime:'08:00',createdAt:new Date('2026-12-01T12:00Z')};
+    const b=await prisma.booking.create({data:{...fields,items:[{id:'plumwall',term:'monthly',qty:165,rate:2,amount:330},{id:'palletjacks',term:'monthly',qty:1,rate:20,amount:20}]}});
+    const future=await prisma.booking.create({data:{...fields,startDate:new Date('2027-01-10'),items:[{id:'plumwall',term:'daily',qty:100}]}});
+    const sql=readFileSync('prisma/migrations/20261208010500_icf_stock_and_confirmed_returns/migration.sql','utf8').replace(/--[^\n]*/g,'');
+    await prisma.$transaction(async tx=>{for(const q of sql.split(';').map(s=>s.trim()).filter(s=>s.startsWith('UPDATE')))await tx.$executeRawUnsafe(q);});
+    const saved=await prisma.booking.findUniqueOrThrow({where:{id:b.id}}),items=saved.items as any[];assert.equal(saved.status,'PAID');assert.equal(saved.amountPaidCents,33000);assert.equal(items[0].qty,165);assert.equal(items[0].amount,330);assert.equal(items[0].inventoryReturnedAt,'2026-12-08T01:03:54.000Z');assert.equal(items[1].inventoryReturnedAt,undefined);assert.equal(((await prisma.booking.findUniqueOrThrow({where:{id:future.id}})).items as any[])[0].inventoryReturnedAt,undefined);
+    const now=await inventoryNow(prisma,Date.parse('2026-12-08T01:04Z'));assert.deepEqual(now.plumwall,{total:350,available:350});assert.equal(now.palletjacks.available,now.palletjacks.total-1);
+  });
   test("inventory prevents simultaneous boom truck bookings and offers the next whole-hour start",async()=>{
     const a=await signup(),b=await signup('second@example.com');
     const payload={...booking,details:{startDate:'2030-06-01',startTime:'08:00',items:[{id:'national1400',term:'hourly',qty:4}]}};
@@ -938,6 +951,8 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     assert.equal((await req('/api/bookings',{cookie:b,json:{...payload,details:{...payload.details,startTime:'12:00'}}})).status,503);
   });
   test("pooled inventory allows three hundred ICF braces but rejects excess and duplicate cart lines",async()=>{
+    await prisma.product.update({where:{id:'plumwall'},data:{availableQuantity:300}}); // Explicit capacity fixture.
+
     const cookie=await signup();
     const payload=(qty:number)=>({...booking,details:{startDate:'2030-07-01',startTime:'08:00',items:[{id:'plumwall',term:'daily',qty}]}});
     assert.equal((await req('/api/bookings',{cookie,json:payload(100)})).status,503);
@@ -1154,6 +1169,8 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
   });
 
   test("ICF customer quantity and days price separately, reserve units for the full duration and charge one transport pair", async () => {
+    await prisma.product.update({where:{id:'plumwall'},data:{availableQuantity:300}}); // Explicit capacity fixture.
+
     const cookie=await signup();const payload=(qty:number,periods:number,startDate='2033-06-01')=>({...booking,details:{startDate,startTime:'08:00',area:'George Town',siteAddress:'ICF job',rentalCollection:'delivery',items:[{id:'plumwall',term:'daily',qty,periods}]}});
     await req('/api/bookings',{cookie,json:payload(75,7)});const b=await prisma.booking.findFirstOrThrow();const line=(b.items as any[])[0];assert.equal(line.qty,75);assert.equal(line.periods,7);assert.equal(line.rate,2);assert.equal(line.amount,1050);
     const estimate=await prisma.estimate.findUniqueOrThrow({where:{bookingId:b.id}}),snapshot=estimate.snapshot as unknown as EstimateSnapshot;assert.equal(snapshot.deliveryCents,30000);assert.equal(snapshot.totalCents,135000);assert.equal(snapshot.rows.filter(r=>r.item==='Delivery').length,1);assert.equal(snapshot.rows.filter(r=>r.item==='Collection').length,1);assert.equal(snapshot.rows.find(r=>r.item==='plumwall')!.rate,'2.00');
