@@ -75,3 +75,9 @@ The workflow migration enables verified customer synchronization, managed number
 Admin payment forms include a required payment date, defaulting to today in Cayman and preserving a previously selected date. Invalid and future dates are rejected. Receipts and ReceivePayment TxnDate use this selected day; a separate confirmation timestamp ensures newly recorded backdated payments remain eligible for syncing. Payments still wait for the correct issued invoice. Changing an already-exported payment requires reconciliation, not a second automatic receipt.
 
 Web Connector must run on the Windows computer for these queued jobs to execute. Test-only verification sessions remain read-only. Customer bookings never wait on a Windows connection; only final numbering and document delivery wait. Historical ledger references and exclusions remain intact.
+
+## Green session status and failed jobs
+
+“Connection closed” is Web Connector session housekeeping, not proof of a document transfer. A preflight-only session can finish after Company/Preferences/Service item/Tax code queries without attempting a document. ERROR and REVIEW jobs remain parked until addressed. The closing response now distinguishes a read-only check, paused transfers, queued work and jobs needing attention. Confirm actual acknowledgements in the authenticated admin Transfer history (SYNCED).
+
+Desktop HRESULT/message and qbXML statusMessage are retained in authenticated diagnostics, bounded and credential-redacted; raw XML/tickets are not logged. Use Retry safely for ERROR jobs, then Update Selected on Windows. A retry queries existing records before Add. REVIEW jobs still require reconciliation; no automatic overwrite or historical payment reimport is added. This remains website-to-Desktop document export, not reverse ledger import.

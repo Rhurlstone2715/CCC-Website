@@ -1,3 +1,4 @@
+import {quickBooksReplyError} from './quickbooks-errors.js';
 import{prisma}from'./db.js';
 import type{Booking,QuickBooksExport,QuickBooksTicket,Prisma}from'./generated/prisma/client.js';
 import type{EstimateSnapshot}from'./estimates.js';
@@ -61,7 +62,7 @@ export async function paymentRequest(job:QuickBooksExport,ticket:QuickBooksTicke
 }
 export async function paymentResponse(job:QuickBooksExport,ticket:QuickBooksTicket,raw:string){
  const{s,p,linked}=await source(job),$=parseXml(raw),rs=$('QBXMLMsgsRs').children().first(),status=rs.attr('statusCode');
- if(status!=='0'&&!(status==='500'&&ticket.phase==='payment-lookup'))throw Error(`QuickBooks rejected payment ${ticket.phase} (code ${status||'unknown'}). Review the connector error before retrying.`);
+ if(status!=='0'&&!(status==='500'&&ticket.phase==='payment-lookup'))throw Error(quickBooksReplyError(`payment ${ticket.phase}`,status,rs.attr('statusMessage')));
  let phase='payment-lookup',customerId=ticket.customerId;
  if(['customer','payment-balance'].includes(ticket.phase)){
   const ret=$('InvoiceRet'),doc=ret.first();

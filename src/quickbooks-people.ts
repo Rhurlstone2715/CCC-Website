@@ -1,3 +1,4 @@
+import {quickBooksReplyError} from './quickbooks-errors.js';
 import {prisma} from './db.js';
 import type {Prisma,QuickBooksExport,QuickBooksTicket} from './generated/prisma/client.js';
 import {xml,parseXml,qbRequest,digest,customerName} from './quickbooks.js';
@@ -45,7 +46,7 @@ export function profileMatch($:ReturnType<typeof parseXml>,el:any,s:CustomerProf
 function checkCurrency(m:Match,ticket:QuickBooksTicket){if(!m.active||(ticket.kydCurrencyId?m.currencyId!==ticket.kydCurrencyId:Boolean(m.currency&&!/^(KYD|Cayman Islands Dollars?)$/i.test(m.currency.trim()))))throw Error('The matched QuickBooks customer is inactive or is not in KYD. Review the match; no duplicate will be created.');}
 export async function profileResponse(job:QuickBooksExport,ticket:QuickBooksTicket,raw:string){
  const s=await checked(job),phase=mode(job,ticket,s),$=parseXml(raw),rs=$('QBXMLMsgsRs').children().first(),code=rs.attr('statusCode'),c=numberingContext(ticket) as any;
- if(code!=='0'&&!(code==='500'&&['profile-company','profile-person'].includes(phase)))throw Error(`QuickBooks rejected customer synchronization (code ${code||'unknown'}).`);
+ if(code!=='0'&&!(code==='500'&&['profile-company','profile-person'].includes(phase)))throw Error(quickBooksReplyError('customer synchronization',code,rs.attr('statusMessage')));
  const rets=$('CustomerRet');let next='pick',context:any={...c,profileIterator:undefined,matches:undefined,match:undefined};
  if(['profile-company','profile-person'].includes(phase)){
   const company=phase==='profile-company';const candidates=[...(c.matches||[]),...rets.map((_,e)=>profileMatch($,e,s,job.parentListId,company)).toArray().filter(Boolean)] as Match[];
