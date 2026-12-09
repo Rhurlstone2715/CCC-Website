@@ -1,4 +1,4 @@
-import {quickBooksReplyError,quickBooksErrorDetail} from './quickbooks-errors.js';
+import {emptyQuickBooksQuery,quickBooksReplyError,quickBooksErrorDetail} from './quickbooks-errors.js';
 import'./test-env.js';import{greatestNumericReference}from'./quickbooks-numbering.js';import{test}from'node:test';import assert from'node:assert/strict';
 import{xml,parseXml,local,validateSnapshot,documentXml,customerName,qwc,digest}from'./quickbooks.js';import type{EstimateSnapshot}from'./estimates.js';
 export const qbFixture=():EstimateSnapshot=>({number:524,bookingRef:'CCC-123',date:'02 Dec 2026',customerName:'Ric & Co',company:'Paragon Builders',billingAddress:'Grand Cayman',email:'ric@example.ky',phone:null,location:'George Town',requestedStart:'03 Dec 2026',jobDetails:null,rows:[{item:'Boom truck',description:'6 hours × 1',qty:'6',rate:'200.00',total:'1,200.00'},{item:'Delivery',description:'George Town',qty:'1',rate:'150.00',total:'150.00'},{item:'Loyalty',description:'Silver discount',qty:'',rate:'',total:'-65.00'}],discountCents:6500,deliveryCents:15000,pricedSubtotalCents:113500,totalCents:128500});
@@ -13,3 +13,5 @@ test('Loyalty discount items preserve exact website amounts instead of reapplyin
 test('Real document dates with one-digit days are valid QuickBooks dates',()=>{const s={...qbFixture(),date:'4 Dec 2026'};assert.equal(parseXml(documentXml({kind:'ESTIMATE',number:525,snapshot:s as any,key:'ESTIMATE-525'},'C1','Website Rentals','NON'))('TxnDate').text(),'2026-12-04');});
 
 test('QuickBooks diagnostic details are bounded and credential fields are redacted',()=>{assert.match(quickBooksReplyError('customer-add','3100','The name is already in use.'),/3100.*The name is already in use/);assert.equal(quickBooksErrorDetail('ticket=secret password:secret token=secret'), 'ticket=[redacted] password=[redacted] token=[redacted]');assert.equal(quickBooksErrorDetail('x'.repeat(1000)).length,800);});
+
+test('QuickBooks code 1 is an empty read result, not successful creation or a partial result',()=>{assert.equal(emptyQuickBooksQuery('1',0),true);assert.equal(emptyQuickBooksQuery('500',0),true);assert.equal(emptyQuickBooksQuery('1',1),false);assert.equal(emptyQuickBooksQuery('3100',0),false);});

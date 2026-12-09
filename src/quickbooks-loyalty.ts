@@ -1,4 +1,4 @@
-import {quickBooksReplyError} from './quickbooks-errors.js';
+import {emptyQuickBooksQuery,quickBooksReplyError} from './quickbooks-errors.js';
 import {prisma} from './db.js';
 import {digest,xml,qbRequest,parseXml} from './quickbooks.js';
 import type {Prisma,QuickBooksExport,QuickBooksTicket} from './generated/prisma/client.js';
@@ -15,7 +15,7 @@ export function loyaltyRequest(job:QuickBooksExport,ticket:QuickBooksTicket,taxC
  return qbRequest(`<ItemDiscountQueryRq><FullName>${xml(s.name)}</FullName></ItemDiscountQueryRq>`);
 }
 export async function loyaltyResponse(job:QuickBooksExport,ticket:QuickBooksTicket,raw:string){
- const s=job.snapshot as unknown as LoyaltyItem,$=parseXml(raw),rs=$('QBXMLMsgsRs').children().first(),code=rs.attr('statusCode');if(code!=='0'&&!(code==='500'&&ticket.phase!=='loyalty-add'))throw Error(quickBooksReplyError(`${s.tier} reward item`,code,rs.attr('statusMessage')));
+ const s=job.snapshot as unknown as LoyaltyItem,$=parseXml(raw),rs=$('QBXMLMsgsRs').children().first(),code=rs.attr('statusCode');if(code!=='0'&&!(ticket.phase!=='loyalty-add'&&emptyQuickBooksQuery(code,$('ItemDiscountRet').length)))throw Error(quickBooksReplyError(`${s.tier} reward item`,code,rs.attr('statusMessage')));
  const ret=$('ItemDiscountRet');let phase='pick';if(!ret.length&&ticket.phase!=='loyalty-add')phase='loyalty-add';else{
   const item=ret.first(),account=numberingContext(ticket).incomeAccountId;
   if(ret.length!==1||!item.children('ListID').text()||item.children('FullName').text()!==s.name||item.children('IsActive').text()==='false'||Number(item.children('DiscountRatePercent').text())!==s.percent||!account||item.find('AccountRef ListID').text()!==account)throw Error('An existing reward item has a different definition or income account. Review it; no duplicate or overwrite was made.');

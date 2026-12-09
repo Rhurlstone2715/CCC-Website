@@ -1,4 +1,4 @@
-import {quickBooksErrorDetail,quickBooksReplyError} from '../quickbooks-errors.js';
+import {emptyQuickBooksQuery,quickBooksErrorDetail,quickBooksReplyError} from '../quickbooks-errors.js';
 import {collectPendingDocuments,firstNumberingPhase,numberScanRequest,numberScanResponse,numberingContext,documentSource,reproposeDocument,acknowledgeDocument,nativeLookupRequest,nativeDocumentResponse} from '../quickbooks-numbering.js';
 import {collectCustomers,profileRequest,profileResponse,billingCustomerId} from '../quickbooks-people.js';
 import {collectLoyaltyItems,loyaltyRequest,loyaltyResponse,rewardItemIds,rowRewardPercent} from '../quickbooks-loyalty.js';
@@ -117,7 +117,7 @@ quickBooksSoap.post('/',async c=>{
   if(job?.kind==='PAYMENT'){if(!config.enabledAt||!config.paymentsEnabledAt){await fail('Payment transfers are paused. Review any in-flight payment before resuming.');return respond('-1');}try{const result=await paymentResponse(job,ticket,arg('response'));if(result==='done')await collectPayments();const remaining=await pendingWork();return respond(result==='done'&&!remaining?'100':'1');}catch(e){await fail(e instanceof Error?e.message:'Payment transfer could not finish.');return respond('-1');}}
   if(job?.externalGuid&&['lookup','add'].includes(ticket.phase)){try{await nativeDocumentResponse(job,ticket,arg('response'));return respond('1');}catch(e){await prisma.quickBooksExport.update({where:{id:job.id},data:{status:'REVIEW',error:e instanceof Error?e.message:'QuickBooks document needs review.'}});await fail(e instanceof Error?e.message:'QuickBooks document needs review.');return respond('-1');}}
   const response=parseXml(arg('response')),rs=response('QBXMLMsgsRs').children().first(),status=rs.attr('statusCode');
-  if(status!=='0'&&!(status==='500'&&['customer','lookup'].includes(ticket.phase))){await fail(quickBooksReplyError(ticket.phase,status,rs.attr('statusMessage')));return respond('-1');}
+  if(status!=='0'&&!(['customer','lookup'].includes(ticket.phase)&&emptyQuickBooksQuery(status,response('CustomerRet,InvoiceRet,EstimateRet').length))){await fail(quickBooksReplyError(ticket.phase,status,rs.attr('statusMessage')));return respond('-1');}
   let phase='pick',customerId=ticket.customerId;
   if(ticket.phase==='company'){const name=response('CompanyRet CompanyName').first().text();if(name!==config.companyName){await fail('Company name does not match. Select the correct QuickBooks company file.');return respond('-1');}phase='preferences';}
   else if(ticket.phase==='preferences'){

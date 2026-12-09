@@ -1,4 +1,4 @@
-import {quickBooksReplyError} from './quickbooks-errors.js';
+import {emptyQuickBooksQuery,quickBooksReplyError} from './quickbooks-errors.js';
 import {randomUUID} from 'node:crypto';
 import {receiptNumber} from './receipts.js';
 import {prisma} from './db.js';
@@ -39,7 +39,7 @@ async function reserveProposal(tx:Prisma.TransactionClient,job:QuickBooksExport)
  await tx.quickBooksExport.update({where:{id:job.id},data:{number:counter.lastNumber,key:kind+'-'+counter.lastNumber,snapshot:saved.snapshot as Prisma.InputJsonValue,hash:digest(JSON.stringify(saved.snapshot)),status:'QUEUED',error:null}});
 }
 export async function numberScanResponse(ticket:QuickBooksTicket,raw:string){
- const $=parseXml(raw),rs=$('QBXMLMsgsRs').children().first(),code=rs.attr('statusCode');if(code!=='0'&&code!=='500')throw Error('QuickBooks could not check the next document number. Bookings remain saved for the next sync.');
+ const $=parseXml(raw),rs=$('QBXMLMsgsRs').children().first(),code=rs.attr('statusCode');if(code!=='0'&&!emptyQuickBooksQuery(code,$('InvoiceRet,EstimateRet').length))throw Error('QuickBooks could not check the next document number. Bookings remain saved for the next sync.');
  const c=numberingContext(ticket),kind=ticket.phase==='numbers-invoice'?'INVOICE':'ESTIMATE';
  const max=greatestNumericReference($(`${kind==='INVOICE'?'Invoice':'Estimate'}Ret > RefNumber`).map((_,e)=>$(e).text()).toArray(),c.max||0);
  const remaining=Number(rs.attr('iteratorRemainingCount')||0);if(!Number.isSafeInteger(remaining)||remaining<0)throw Error('QuickBooks returned invalid numbering pagination.');
@@ -83,7 +83,7 @@ export function nativeLookupRequest(job:QuickBooksExport,ticket:QuickBooksTicket
 // New documents let QuickBooks itself assign/advance its sequence. The website
 // never publishes a proposed number; it adopts the actual returned RefNumber.
 export async function nativeDocumentResponse(job:QuickBooksExport,ticket:QuickBooksTicket,raw:string){
- const $=parseXml(raw),rs=$('QBXMLMsgsRs').children().first(),code=rs.attr('statusCode');if(code!=='0'&&!(code==='500'&&ticket.phase==='lookup'))throw Error(quickBooksReplyError('document confirmation',code,rs.attr('statusMessage')));
+ const $=parseXml(raw),rs=$('QBXMLMsgsRs').children().first(),code=rs.attr('statusCode');if(code!=='0'&&!(ticket.phase==='lookup'&&emptyQuickBooksQuery(code,$('InvoiceRet,EstimateRet').length)))throw Error(quickBooksReplyError('document confirmation',code,rs.attr('statusMessage')));
  const kind=job.kind==='INVOICE'?'Invoice':'Estimate';const ret=$(kind+'Ret').filter((_,e)=>{const r=$(e),guid=r.children('ExternalGUID').text();return job.txnId?r.children('TxnID').text()===job.txnId:guid?guid.toLowerCase()===job.externalGuid?.toLowerCase():r.children('Memo').text().includes(`CCC website ${documentMarker(job)} ·`);});
  if(ret.length>1)throw Error('More than one QuickBooks transaction matches this website document. Review before issuing its PDF.');
  if(!ret.length){
