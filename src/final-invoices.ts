@@ -1,3 +1,4 @@
+import {documentRecipient,InvalidDocumentRecipient} from './document-recipients.js';
 import {documentNumber,privateDocumentNumber} from './document-numbers.js';
 import{PDFDocument}from'pdf-lib';
 import{loyaltyDiscountCents}from'./loyalty-tiers.js';
@@ -16,15 +17,16 @@ export function invoiceWideDiscount(s:EstimateSnapshot):EstimateSnapshot{
  const discount=loyaltyDiscountCents(s.totalCents+s.discountCents,percent);
  return {...s,discountCents:discount,totalCents:s.totalCents+s.discountCents-discount,pricedSubtotalCents:s.pricedSubtotalCents+s.discountCents-discount,rows:s.rows.map(r=>r!==row?r:{...r,description:r.description.replace(/; rounded to the nearest KYD \$5/g,'').replace('equipment only','all items'),total:'-'+(discount/100).toFixed(2)})};
 }
-export async function queueFinalInvoice(id:number,version:string){
+export async function queueFinalInvoice(id:number,version:string,recipient?:string){
  return prisma.$transaction(async tx=>{
   await tx.$queryRaw`SELECT "id" FROM "Booking" WHERE "id"=${id} FOR UPDATE`;
   const b=await tx.booking.findUniqueOrThrow({where:{id}});
   if(b.quickBooksExcluded)return 'legacy-booking';
   if(!['APPROVED','PAID'].includes(b.status))return 'bad-transition';
   if(b.updatedAt.toISOString()!==version)return 'invoice-stale';
+  let emailRecipient:string;try{emailRecipient=await documentRecipient(tx,b,recipient);}catch(e){if(e instanceof InvalidDocumentRecipient)return 'bad-document-recipient';throw e;}
   const existing=await tx.finalInvoice.findUnique({where:{bookingId_bookingVersion:{bookingId:id,bookingVersion:b.updatedAt}}});
-  if(existing&&!existing.supersededAt)return existing.numberPending?'invoice-number-pending':'invoice-queued';
+  if(existing&&!existing.supersededAt){if(!existing.emailSentAt)await tx.finalInvoice.update({where:{id:existing.id},data:{emailRecipient,nextEmailAttemptAt:new Date()}});return existing.numberPending?'invoice-number-pending':'invoice-queued';}
   const snapshot=await estimateSnapshot(tx,b,0);snapshot.date=new Date().toLocaleDateString('en-GB',{timeZone:'America/Cayman',day:'numeric',month:'short',year:'numeric'});
   if(snapshot.totalCents===null||snapshot.rows.some(r=>r.rate==='TBC'||r.total==='TBC'))return 'invoice-unpriced';
   const paid=b.status==='PAID'?(b.amountPaidCents??0):0;
@@ -32,7 +34,7 @@ export async function queueFinalInvoice(id:number,version:string){
   const config=await tx.quickBooksConnection.findUnique({where:{id:1},select:{managedNumbering:true}});const numberPending=Boolean(config?.managedNumbering);
   const allocated=numberPending?await privateDocumentNumber(tx,'INVOICE'):(await tx.invoiceCounter.upsert({where:{id:1},create:{id:1,lastNumber:6920},update:{lastNumber:{increment:1}}})).lastNumber;
   snapshot.numberPending=numberPending;
-  const saved=await tx.finalInvoice.create({data:{number:allocated,numberPending,bookingId:id,bookingVersion:b.updatedAt,snapshot:snapshot as unknown as Prisma.InputJsonValue,pdf:new Uint8Array(),totalCents:snapshot.totalCents,amountPaidCents:paid,emailRecipient:b.customerEmail}});
+  const saved=await tx.finalInvoice.create({data:{number:allocated,numberPending,bookingId:id,bookingVersion:b.updatedAt,snapshot:snapshot as unknown as Prisma.InputJsonValue,pdf:new Uint8Array(),totalCents:snapshot.totalCents,amountPaidCents:paid,emailRecipient}});
   const pdf=await renderEstimatePdf(snapshot,false,undefined,{number:saved.numberPending?'PENDING':String(saved.number),amountPaidCents:paid});
   await tx.finalInvoice.update({where:{id:saved.id},data:{pdf:new Uint8Array(pdf)}});
   return numberPending?'invoice-number-pending':'invoice-queued';
@@ -50,6 +52,7 @@ export async function deliverFinalInvoiceEmails(sender:typeof sendEmail=sendEmai
     const current=await tx.finalInvoice.findUniqueOrThrow({where:{id:job.id}});if(current.emailSentAt||current.supersededAt)return;
     const b=await tx.booking.findUniqueOrThrow({where:{id:job.bookingId}});
     if(!['APPROVED','PAID'].includes(b.status)||b.updatedAt.getTime()!==job.bookingVersion.getTime()){await tx.finalInvoice.update({where:{id:job.id},data:{supersededAt:new Date()}});return;}
+    try{await documentRecipient(tx,b,job.emailRecipient);}catch(e){if(!(e instanceof InvalidDocumentRecipient))throw e;await tx.finalInvoice.update({where:{id:job.id},data:{nextEmailAttemptAt:new Date(Date.now()+86400000)}});return;}
     const s=job.snapshot as unknown as EstimateSnapshot,n=invoiceNumber(documentNumber(job)),money=(c:number)=>(c/100).toFixed(2),balance=job.totalCents-job.amountPaidCents;
     const pdf=await watermarkPdf(job.pdf,'invoice');
     const ok=await sender({to:job.emailRecipient,replyTo:COMPANY_EMAIL,idempotencyKey:`ccc-final-invoice-${job.id}`,subject:`Invoice ${n} — ${s.bookingRef}`,text:`Hello ${s.customerName},\n\nYour invoice ${n} for completed rental/service booking ${s.bookingRef} is attached. It reflects the equipment, duration and charges confirmed by our team.\n\nTotal: KYD $${money(job.totalCents)} / USD $${money(Math.round(job.totalCents/0.80))}\nConfirmed payments: KYD $${money(job.amountPaidCents)}\n${balance<0?'Credit':'Balance due'}: KYD $${money(Math.abs(balance))}\n\n${balance>0?`Please use the banking details in the PDF and quote ${s.bookingRef}. You can upload proof of payment in your account. Loyalty points are credited only after admin payment confirmation.`:balance===0?'Paid in full. Thank you for your payment.':'Please contact our team about the credit or refund arrangement.'}\n\nThank you for choosing Cayman Crane Company.`,attachments:[{filename:`Cayman-Crane-Invoice-${documentNumber(job)}.pdf`,content:Buffer.from(pdf).toString('base64')}]});

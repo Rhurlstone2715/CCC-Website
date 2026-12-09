@@ -1,3 +1,4 @@
+import {documentRecipients,documentRecipient,InvalidDocumentRecipient} from '../document-recipients.js';
 import {markCustomerForQuickBooks} from '../quickbooks-customer-ready.js';
 import {documentNumber} from '../document-numbers.js';
 import{queueFinalInvoice,deliverFinalInvoiceEmails,invoiceNumber}from'../final-invoices.js';
@@ -65,6 +66,7 @@ const NOTICES: Record<string, { tone: "success" | "error" | "info"; text: string
   "note-saved": { tone: "success", text: "Note saved." },
   linked: { tone: "success", text: "Booking linked to the customer's account." },
   deleted: { tone: "success", text: "Booking deleted." },
+  "bad-document-recipient": {tone:"error",text:"Choose the booking customer or a verified contact from the same company and department."},
   "bad-payment-date": {tone:"error",text:"Choose a valid payment date on or before today (Cayman time)."},
   "bad-amount": { tone: "error", text: "Enter the amount paid in CI$, for example 1250 or 1250.50." },
   "inventory-conflict": { tone: "error", text: "This change would exceed available equipment for the selected rental period. Choose another time or reduce the quantity." },
@@ -506,6 +508,8 @@ admin.get("/bookings/:id{[0-9]+}", async c => {
   ]);
   const notice = noticeFrom(c);
   const ref = bookingRef(booking.id);
+  const recipientChoices=await documentRecipients(prisma,booking);
+  const recipientField=<label class="field">Send document to<select name="documentRecipientEmail">{recipientChoices.map(r=><option value={r.email} selected={r.email===(booking.documentRecipientEmail||booking.customerEmail).toLowerCase()}>{r.name} — {r.email}</option>)}</select></label>;
   const invoices=await prisma.finalInvoice.findMany({where:{bookingId:booking.id},orderBy:{id:"desc"},select:{id:true,number:true,numberPending:true,legacyNumber:true,createdAt:true,emailSentAt:true,supersededAt:true,bookingVersion:true}});
   const dispatches=await prisma.enRouteNotification.findMany({where:{bookingId:booking.id},orderBy:{createdAt:'desc'},take:10});
   const travel=areaEta(booking.area);
@@ -585,7 +589,7 @@ admin.get("/bookings/:id{[0-9]+}", async c => {
             ) : null}
           </section>
           <section class="card"><h2>Invoice</h2>{booking.quickBooksExcluded?<p class="notice info">Legacy booking — excluded from QuickBooks import.{booking.quickBooksInvoiceNumber?` Recorded QuickBooks invoice #${booking.quickBooksInvoiceNumber}.`:null}</p>:null}<p>When the service or rental is completed, review the actual duration, equipment, quantities, rates and charges before sending.</p><a class="button secondary" href={`/admin/bookings/${booking.id}/edit`}>Edit booking before invoicing</a> <a class="button secondary" href={`/admin/bookings/${booking.id}/documents/invoice-preview`}>Preview invoice</a>
-            {booking.quickBooksExcluded?<p>Use the saved historical invoice below; this booking does not issue a new invoice number.</p>:['APPROVED','PAID'].includes(booking.status)?<form method="post" action={`/admin/bookings/${booking.id}/final-invoice`} data-confirm="Confirm this rental/service is completed and email the invoice using the current booking details?"><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/><button type="submit" class="button primary">Send Invoice</button></form>:<p>Approve the booking before issuing a invoice.</p>}
+            {booking.quickBooksExcluded?<p>Use the saved historical invoice below; this booking does not issue a new invoice number.</p>:['APPROVED','PAID'].includes(booking.status)?<form method="post" action={`/admin/bookings/${booking.id}/final-invoice`} data-confirm="Confirm this rental/service is completed and email the invoice using the current booking details?"><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/>{recipientField}<button type="submit" class="button primary">Send Invoice</button></form>:<p>Approve the booking before issuing a invoice.</p>}
             {!customerEmailsEnabled()?<p class="notice info">Customer email delivery is not configured; invoices will be saved for delivery once configured.</p>:null}
             {invoices.length?<ul>{invoices.map(i=><li><a href={`/admin/bookings/${booking.id}/documents/invoice-${i.id}`}>{i.legacyNumber!==null?"Legacy invoice":"Invoice"} {(i.numberPending?"Number pending":invoiceNumber(documentNumber(i)))}</a> · {caymanDate(i.createdAt)} · {i.emailSentAt?'Emailed':i.supersededAt?'Superseded — not sent':'Queued for email'}{i.bookingVersion.getTime()!==booking.updatedAt.getTime()?' · Earlier booking version':''}</li>)}</ul>:null}
           </section>
@@ -639,7 +643,7 @@ admin.get("/bookings/:id{[0-9]+}", async c => {
             ) : null}
           </section>
           {booking.status==='PAID'&&booking.paymentReceipts.length?<p><a class="button secondary" href={`/admin/bookings/${booking.id}/documents/receipt`}>View paid receipt PDF</a></p>:null}
-          {booking.estimate ? <section class="card"><h2>{booking.estimate.legacyNumber!==null?"Legacy estimate":"Customer estimate"} {booking.estimate.numberPending?"— number pending":"#"+documentNumber(booking.estimate)}</h2><p>{booking.estimate.totalCents === null ? "Total awaits manual pricing confirmation." : `Estimated total including delivery: ${money(booking.estimate.totalCents)}`}</p><a class="button secondary small" href={`/admin/bookings/${booking.id}/documents/estimate`}>View estimate PDF</a>{booking.status==='QUOTED'&&!booking.estimate.emailSentAt?<form method="post" action={`/admin/bookings/${booking.id}/send-estimate`}><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/><button type="submit" class="button primary small">Send saved estimate</button></form>:null}<p class="hint">{booking.estimate.emailSuppressed ? "Saved without emailing the customer. No estimate email is queued." : booking.estimate.emailSentAt ? `Emailed ${caymanDate(booking.estimate.emailSentAt)}.` : booking.estimate.numberPending ? "Email delivery will wait for QuickBooks to confirm the number." : "Email copy queued. The PDF is available to download now."}</p></section> : null}
+          {booking.estimate ? <section class="card"><h2>{booking.estimate.legacyNumber!==null?"Legacy estimate":"Customer estimate"} {booking.estimate.numberPending?"— number pending":"#"+documentNumber(booking.estimate)}</h2><p>{booking.estimate.totalCents === null ? "Total awaits manual pricing confirmation." : `Estimated total including delivery: ${money(booking.estimate.totalCents)}`}</p><a class="button secondary small" href={`/admin/bookings/${booking.id}/documents/estimate`}>View estimate PDF</a>{booking.status==='QUOTED'&&!booking.estimate.emailSentAt?<form method="post" action={`/admin/bookings/${booking.id}/send-estimate`}><input type="hidden" name="version" value={booking.updatedAt.toISOString()}/>{recipientField}<button type="submit" class="button primary small">Send saved estimate</button></form>:null}<p class="hint">{booking.estimate.emailSuppressed ? "Saved without emailing the customer. No estimate email is queued." : booking.estimate.emailSentAt ? `Emailed ${caymanDate(booking.estimate.emailSentAt)}.` : booking.estimate.numberPending ? "Email delivery will wait for QuickBooks to confirm the number." : "Email copy queued. The PDF is available to download now."}</p></section> : null}
           <section class="card" id="payment-proofs">
             <h2>Proof of payment</h2>
             <PaymentProofSection bookingId={booking.id} proofs={booking.paymentProofs} />
@@ -706,10 +710,11 @@ admin.post("/bookings/:id{[0-9]+}/:action", async c => {
   try { switch (action) {
     case "send-estimate": {
       if(booking.status!=='QUOTED'||body.version!==booking.updatedAt.toISOString())return back('bad-transition');
-      const number=await prisma.$transaction(async tx=>{await lockInventory(tx);const fresh=await tx.booking.findUniqueOrThrow({where:{id}});if(fresh.status!=='QUOTED'||body.version!==fresh.updatedAt.toISOString())return null;const estimate=await tx.estimate.findUnique({where:{bookingId:id},select:{number:true}});if(!estimate)return null;await tx.estimate.updateMany({where:{number:estimate.number,emailSentAt:null},data:{emailSuppressed:false,nextEmailAttemptAt:new Date()}});return estimate.number;});
+      let recipient:string;try{recipient=await documentRecipient(prisma,booking,text(body.documentRecipientEmail));}catch(e){if(e instanceof InvalidDocumentRecipient)return back('bad-document-recipient');throw e;}
+      const number=await prisma.$transaction(async tx=>{await lockInventory(tx);const fresh=await tx.booking.findUniqueOrThrow({where:{id}});if(fresh.status!=='QUOTED'||body.version!==fresh.updatedAt.toISOString())return null;const estimate=await tx.estimate.findUnique({where:{bookingId:id},select:{number:true}});if(!estimate)return null;await tx.estimate.updateMany({where:{number:estimate.number,emailSentAt:null},data:{emailRecipient:recipient,emailSuppressed:false,nextEmailAttemptAt:new Date()}});return estimate.number;});
       if(number===null)return back('bad-transition');await deliverEstimateEmails(number);return back('estimate-sent');
     }
-    case "final-invoice": {const notice=await queueFinalInvoice(id,text(body.version));if(notice==='invoice-queued')void deliverFinalInvoiceEmails();return back(notice);}
+    case "final-invoice": {const notice=await queueFinalInvoice(id,text(body.version),text(body.documentRecipientEmail));if(notice==='invoice-queued')void deliverFinalInvoiceEmails();return back(notice);}
     case "en-route": return back(await notifyEnRoute(id,{key:text(body.dispatchKey),operator:text(body.operator),rigger:text(body.rigger),min:text(body.etaMin),max:text(body.etaMax)}));
     case "approve": {
       if (!["QUOTED","PENDING"].includes(booking.status)) return back("bad-transition");

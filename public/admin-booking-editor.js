@@ -20,8 +20,17 @@
   if(initial.rate===undefined){const p=catalog.find(p=>p.id===item.value);rate.value=typeof p?.rates[term.value]==='number'?p.rates[term.value]:'';}update();
  }
  for(const item of data.items)addRow(item);if(!data.items.length)addRow();document.querySelector('#addAdminEquipment').onclick=()=>addRow();
- document.querySelector('#editorCustomer').onchange=event=>{const customer=data.users.find(u=>String(u.id)===event.target.value);if(!customer)return;for(const[name,value]of Object.entries({customerName:customer.name,customerEmail:customer.email,phone:customer.phone||'',billingAddress:customer.billingAddress||'',company:customer.company||''}))form.elements.namedItem(name).value=value;};
- document.querySelector('#editorProspect')?.addEventListener('change',event=>{if(event.target.value==='')return;const p=data.prospects?.[Number(event.target.value)];if(!p)return;document.querySelector('#editorCustomer').value='';for(const[name,value]of Object.entries({customerName:p.customerName,customerEmail:p.customerEmail,phone:p.phone||'',billingAddress:p.billingAddress||'',company:p.company||''}))form.elements.namedItem(name).value=value;});
+ const customerSelect=document.querySelector('#editorCustomer'),companySelect=document.querySelector('#editorCompany'),recipientSelect=document.querySelector('#editorRecipient');
+ function recipientOptions(selected=''){
+  const customer=data.users.find(u=>String(u.id)===customerSelect.value),group=data.companyGroups?.find(g=>g.userIds.includes(customer?.id));
+  if(companySelect)companySelect.value=group?.key||'';recipientSelect.replaceChildren(new Option('Booking customer’s email',''));
+  for(const id of group?.userIds||[]){const u=data.users.find(u=>u.id===id);if(u)recipientSelect.add(new Option(`${u.name} — ${u.email}`,u.email));}
+  if(selected&&![...recipientSelect.options].some(o=>o.value===selected))recipientSelect.add(new Option(selected,selected));recipientSelect.value=selected;
+ }
+ customerSelect.onchange=()=>{const customer=data.users.find(u=>String(u.id)===customerSelect.value);if(customer){for(const[name,value]of Object.entries({customerName:customer.name,customerEmail:customer.email,phone:customer.phone||'',billingAddress:customer.billingAddress||'',company:customer.companyAccount?customer.companyAccount.name+(customer.subCompany?' — '+customer.subCompany.name:''):customer.company||''}))form.elements.namedItem(name).value=value;}recipientOptions();};
+ if(companySelect)companySelect.onchange=()=>{const group=data.companyGroups?.find(g=>g.key===companySelect.value);if(group){customerSelect.value=String(group.userIds[0]);customerSelect.onchange();}};
+ recipientOptions(recipientSelect?.dataset.selected||'');
+ document.querySelector('#editorProspect')?.addEventListener('change',event=>{if(event.target.value==='')return;const p=data.prospects?.[Number(event.target.value)];if(!p)return;document.querySelector('#editorCustomer').value='';recipientOptions();for(const[name,value]of Object.entries({customerName:p.customerName,customerEmail:p.customerEmail,phone:p.phone||'',billingAddress:p.billingAddress||'',company:p.company||''}))form.elements.namedItem(name).value=value;});
  const discountChoice=document.querySelector('#editorDiscountChoice'),tierReason=document.querySelector('#editorTierReason'),tierReasonLabel=document.querySelector('#editorTierReasonLabel');
  function discountChanged(){const override=['Member','Silver','Gold','Platinum'].includes(discountChoice.value);tierReason.required=override;tierReasonLabel.hidden=!override;}
  discountChoice.onchange=discountChanged;discountChanged();
