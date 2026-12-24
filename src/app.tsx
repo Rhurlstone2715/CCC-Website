@@ -1,3 +1,4 @@
+import { siteLogo } from "./site-logo.js";
 import{quickBooksAdmin,quickBooksSoap}from'./routes/quickbooks.js';
 import{trafficApi,reports}from'./routes/reports.js';
 import{recordWebBooking}from'./traffic.js';
@@ -85,7 +86,8 @@ app.use("/*", async (c, next) => {
   await next();
   const path = c.req.path;
   if (/\.(csv|pdf)$/i.test(path)||/^\/(previews|downloads)(\/|$)/.test(path)||path.includes("email-preview"))c.header("X-Robots-Tag","noindex, noarchive");
-  if (/^\/(account|admin|api)(\/|$)/.test(path)) {c.header("Cache-Control", "private, no-store");c.header("X-Robots-Tag","noindex, nofollow, noarchive");}
+  if (path === "/assets/site-logo.png") c.header("Cache-Control", "no-store");
+  else if (/^\/(account|admin|api)(\/|$)/.test(path)) {c.header("Cache-Control", "private, no-store");c.header("X-Robots-Tag","noindex, nofollow, noarchive");}
   else if (c.res.status === 200 || c.res.status === 206) {
     c.header(
       "Cache-Control",
@@ -260,6 +262,8 @@ app.post("/api/bookings", bodyLimit({ maxSize: 256 * 1024, onError: c => c.json(
   await prisma.booking.update({ where: { id: booking.id }, data: { alertSentAt: new Date() } });
   return c.json({ ok: true, bookingId: ref, ...estimateInfo }, 201);
 });
+
+app.route("/assets/site-logo.png", siteLogo);
 
 app.use("/*", serveStatic({ root: publicDir }));
 

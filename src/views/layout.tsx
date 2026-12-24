@@ -133,7 +133,7 @@ export const Layout: FC<LayoutProps> = ({ title, area, user, pendingCount, activ
         <header class="site-header">
           <div class="wrap nav-row">
             <a class="brand" href={area === "admin" ? "/admin" : "/rentals"}>
-              <img src="/assets/cayman-crane-logo.png" alt="" width="58" height="52" />
+              <img src="/assets/site-logo.png" alt="" width="58" height="52" />
               <span class="brand-copy">
                 <b>Cayman Crane Company</b>
                 <small>{area === "admin" ? "Admin" : "Services • Rentals • Rigging"}</small>

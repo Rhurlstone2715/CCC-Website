@@ -23,7 +23,7 @@ export const notFoundHtml = (year = new Date().getFullYear()) => `<!doctype html
   <header class="site-header">
     <div class="utility"><div class="wrap utility-inner"><span>Serving Grand Cayman</span><span><a href="tel:+13459160816">(345) 916-0816</a><i></i><a href="https://wa.me/13459160816" target="_blank" rel="noopener">WhatsApp</a></span></div></div>
     <div class="wrap nav-row">
-      <a class="brand" href="/rentals" aria-label="Cayman Crane Company home"><img src="/assets/optimized/company-logo.webp" alt="Cayman Crane Company"><span class="brand-copy"><b>Cayman Crane Company</b><small>Services • Rentals • Rigging</small></span></a>
+      <a class="brand" href="/rentals" aria-label="Cayman Crane Company home"><img src="/assets/site-logo.png" alt="Cayman Crane Company"><span class="brand-copy"><b>Cayman Crane Company</b><small>Services • Rentals • Rigging</small></span></a>
       <nav aria-label="Main navigation">
         <a href="/rentals#catalog">Equipment</a><a href="/rentals#services">Services</a><a href="/rentals#terms">Rental terms</a><a href="/rentals#rewards">Rewards</a><a href="/rentals#gallery">Gallery</a><a href="/rentals#contact">Contact</a>
       </nav>
@@ -108,7 +108,7 @@ export const notFoundHtml = (year = new Date().getFullYear()) => `<!doctype html
     </section>
   </main>
 
-  <footer><div class="wrap footer-grid"><a class="brand footer-brand" href="/rentals"><img src="/assets/optimized/company-logo.webp" alt=""><span>Cayman Crane Company</span></a><p>Proudly locally owned and operated. Safe, dependable lifting and equipment rental solutions across the Cayman Islands.</p><div><a href="/rentals#catalog">Rentals</a><a href="/rentals#terms">Terms</a><a href="/privacy">Privacy</a><a href="/rentals#contact">Contact</a></div></div><div class="wrap copyright foot-bottom"><span class="foot-copy">© ${year} Cayman Crane Company Ltd. All rights reserved.</span><a class="foot-by" href="https://gannonrutty.com" rel="noopener">Designed by: <span class="gr-mark" role="img" aria-label="GR Studio"></span></a></div></footer>
+  <footer><div class="wrap footer-grid"><a class="brand footer-brand" href="/rentals"><img src="/assets/site-logo.png" alt=""><span>Cayman Crane Company</span></a><p>Proudly locally owned and operated. Safe, dependable lifting and equipment rental solutions across the Cayman Islands.</p><div><a href="/rentals#catalog">Rentals</a><a href="/rentals#terms">Terms</a><a href="/privacy">Privacy</a><a href="/rentals#contact">Contact</a></div></div><div class="wrap copyright foot-bottom"><span class="foot-copy">© ${year} Cayman Crane Company Ltd. All rights reserved.</span><a class="foot-by" href="https://gannonrutty.com" rel="noopener">Designed by: <span class="gr-mark" role="img" aria-label="GR Studio"></span></a></div></footer>
   <script src="/404.js"></script>
 </body></html>
 `;
