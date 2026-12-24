@@ -1,7 +1,7 @@
 .christmas-greeting{box-sizing:border-box;position:fixed;inset:0;margin:auto;padding:0;border:0;border-radius:8px;background:#f6e9d5;width:min(960px,calc(100vw - 24px),calc((100dvh - 32px)*1.5));max-width:none;max-height:calc(100dvh - 32px);overflow:visible;box-shadow:0 20px 80px #0008}
 .christmas-greeting::backdrop{background:rgba(12,14,17,.76)}
 .christmas-greeting img{display:block;width:100%;height:auto;border-radius:8px}
-.christmas-greeting-close{position:absolute;z-index:1;top:8px;right:8px;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;border:2px solid white;border-radius:50%;background:#fff;color:#65100e;font:normal 32px/1 Arial,sans-serif;cursor:pointer;box-shadow:0 2px 12px #0004}
+.christmas-greeting-close{position:absolute;z-index:3;top:8px;right:8px;display:grid;place-items:center;width:44px;height:44px;margin:0;padding:0;border:2px solid white;border-radius:50%;background:#fff;color:#65100e;font:normal 32px/1 Arial,sans-serif;cursor:pointer;box-shadow:0 2px 12px #0004}
 .christmas-greeting-close:hover{background:#f5e8d7}.christmas-greeting-close:focus-visible{outline:3px solid #17181a;outline-offset:3px}
 .christmas-hoist{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:8px}
 .christmas-hoist-load{animation:christmas-load-lift 18s ease-in-out infinite}
@@ -9,3 +9,7 @@
 @keyframes christmas-load-lift{0%,12%,100%{transform:translateY(0)}48%,60%{transform:translateY(-64px)}}
 @keyframes christmas-rope-lift{0%,12%,100%{transform:scaleY(1)}48%,60%{transform:scaleY(.7117117117)}}
 @media(prefers-reduced-motion:reduce){.christmas-hoist{display:none}}
+
+/* Cover the printed logo with a holiday badge above both animation layers. */
+.christmas-logo-panel{position:absolute;z-index:2;left:5%;top:2.4%;width:22%;height:21.6%;box-sizing:border-box;display:grid;place-items:center;padding:3px;background:#f4e5cf;border:1px solid #c9ab77;border-radius:8px;box-shadow:0 2px 8px #9d753317;pointer-events:none}
+.christmas-greeting .christmas-logo-panel img{position:absolute;inset:3px;width:calc(100% - 6px);height:calc(100% - 6px);object-fit:contain;border-radius:0}

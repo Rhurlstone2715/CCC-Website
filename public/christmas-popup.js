@@ -19,7 +19,15 @@
     close.textContent = '×';
     close.autofocus = true;
     close.onclick = () => dialog.close();
-    dialog.append(close, image);
+    const logoPanel = document.createElement('div');
+    logoPanel.className = 'christmas-logo-panel';
+    const logo = new Image();
+    logo.src = '/assets/site-logo.png';
+    logo.alt = 'Cayman Crane Company Christmas logo';
+    logo.width = 1368;
+    logo.height = 1150;
+    logoPanel.append(logo);
+    dialog.append(close, image, logoPanel);
     document.body.append(dialog);
     const plate = new Image();
     plate.onload = () => {
