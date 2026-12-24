@@ -22,7 +22,7 @@
     const logoPanel = document.createElement('div');
     logoPanel.className = 'christmas-logo-panel';
     const logo = new Image();
-    logo.src = '/assets/site-logo.png';
+    logo.src = '/assets/seasonal/christmas-popup-logo-dark-2026.png';
     logo.alt = 'Cayman Crane Company Christmas logo';
     logo.width = 1368;
     logo.height = 1150;
