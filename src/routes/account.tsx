@@ -138,7 +138,7 @@ type AuthState = {
   signupError?: string;
 };
 
-// Unticked unless the customer ticks it: marketing needs their say-so.
+// Existing customers can change their marketing subscription in their profile.
 const MarketingChoice: FC<{ checked?: boolean }> = ({ checked }) => (
   <label class="check">
     <input type="checkbox" name="marketing" checked={Boolean(checked)} />
@@ -223,7 +223,7 @@ const AuthPage: FC<AuthState> = ({ next, loginEmail, loginError, signup, signupE
             minlength={PASSWORD_MIN}
             hint={`At least ${PASSWORD_MIN} characters.`}
           />
-          <MarketingChoice checked={signup?.marketing} />
+          <p class="hint">Your free account includes Cayman Crane offers and news by email. Unsubscribe at any time using the link in a marketing email or from your account.</p>
           <div class="form-actions">
             <button class="button primary" type="submit">
               Send confirmation email
@@ -282,7 +282,7 @@ account.post("/signup", async c => {
   const next = safeNext(body.next, "");
   const profile = parseProfile(body);
   const password = typeof body.password === "string" ? body.password : "";
-  const marketing = body.marketing === "on";
+  const marketing = true;
   const fail = (error: string, values: Partial<ProfileInput>, status: 400 | 409 | 429 = 400) =>
     c.html(<AuthPage next={next} signup={{ ...values, marketing }} signupError={error} />, status);
 

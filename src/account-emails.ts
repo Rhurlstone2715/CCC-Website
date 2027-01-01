@@ -35,7 +35,7 @@ export async function deliverAccountEmails() {
           "NEW CUSTOMER SIGNUP", "", `Customer ID: ${job.userId}`, `Name: ${d.name}`, `Email: ${d.email}`,
           `Phone: ${d.phone || "Not provided"}`, `Billing address: ${d.billingAddress || "Not provided"}`, `Company requested: ${d.company || "Individual account"}`,
           "Email verification: confirmed by the customer.",
-          `Marketing emails: ${d.marketing ? "Opted in" : "Not opted in"}`,
+          `Marketing emails: ${d.marketing ? "Subscribed" : "Unsubscribed"}`,
           `Registered: ${new Date(d.createdAt!).toLocaleString("en-US", { timeZone: "America/Cayman" })} (Cayman time)`,
           "", `Customer details: ${d.baseUrl}/admin/customers/${job.userId}`,
           "", "Passwords and verification links are private and are not included in this notification.",

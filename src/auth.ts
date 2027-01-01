@@ -236,7 +236,7 @@ export async function useConfirmLink(token: string): Promise<number | null> {
 
 function publicUrlForEmail() { return (process.env.PUBLIC_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : "https://www.caymancrane.com")).replace(/\/$/, ""); }
 
-// Fields to save when the marketing choice changes; the date records when they agreed.
+// Fields to save when the marketing subscription changes; record its activation date.
 export function marketingChange(was: boolean, now: boolean) {
   return was === now ? {} : { marketingOptIn: now, marketingOptInAt: now ? new Date() : null };
 }

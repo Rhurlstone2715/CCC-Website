@@ -1445,15 +1445,20 @@ describe("site", { skip: TEST_DB ? false : "TEST_DATABASE_URL not set" }, () => 
     assert.ok((await prisma.user.findUniqueOrThrow({ where: { id: 1 } })).emailVerifiedAt);
   });
 
-  test("marketing needs the customer's say-so, and admins can list and stop it", async () => {
-    await signup();
-    const lee = await req("/account/signup", { form: { name: "Lee Bodden", email: "lee@example.com", phone: "345 555 0101", password: "longenough1", marketing: "on" } });
+  test("signup includes marketing by default, and customers and admins can stop it", async () => {
+    const signupPage=await (await req('/account')).text();
+    assert.doesNotMatch(signupPage,/name="marketing"/);
+    assert.match(signupPage,/Your free account includes Cayman Crane offers and news/);
+    const kimCookie = await signup();
+    const lee = await req("/account/signup", { form: { name: "Lee Bodden", email: "lee@example.com", phone: "345 555 0101", password: "longenough1" } });
     const leeCookie = sessionCookie(lee);
     await prisma.user.update({where:{email:"lee@example.com"},data:{emailVerifiedAt:new Date()}});
     const leeUser = await prisma.user.findUniqueOrThrow({ where: { email: "lee@example.com" } });
     assert.equal(leeUser.marketingOptIn, true);
     assert.ok(leeUser.marketingOptInAt);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { email: "kim@example.com" } })).marketingOptIn, false);
+    assert.equal((await prisma.user.findUniqueOrThrow({ where: { email: "kim@example.com" } })).marketingOptIn, true);
+    await req("/account/profile",{cookie:kimCookie,form:{name:"Kim Ebanks",email:"kim@example.com",phone:"345 555 0100"}});
+    assert.equal((await prisma.user.findUniqueOrThrow({where:{email:"kim@example.com"}})).marketingOptIn,false,"existing customers can still unsubscribe");
     assert.equal((await req("/admin/customers/marketing.csv", { cookie: leeCookie })).status, 302, "customers can't download it");
 
     const admin = await makeAdmin();

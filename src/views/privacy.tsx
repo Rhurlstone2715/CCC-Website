@@ -69,10 +69,10 @@ export const PrivacyPage: FC<{ user: SessionUser | null }> = ({ user }) => (
           <li>To keep records of bookings and payments for our business, accounting and legal obligations.</li>
           <li>To confirm the email address on your account belongs to you before you book, so we know who we're renting to.</li>
           <li>To keep the website secure and stop misuse.</li>
-          <li>To email you offers and news from Cayman Crane, but only if you tick the box for them when you sign up or on your account page.</li>
+          <li>To email you offers and news from Cayman Crane. New accounts include this subscription, as explained on the signup page.</li>
         </ul>
         <p>
-          We don't sell your personal information, and we only send marketing emails to customers who've asked for them. You can stop them at
+          We don't sell your personal information. New accounts include offers and news by email. Existing unsubscribe preferences are respected. You can stop marketing emails at
           any time by unticking the box on your account page, using the unsubscribe link in a marketing email, or asking us.
         </p>
       </section>

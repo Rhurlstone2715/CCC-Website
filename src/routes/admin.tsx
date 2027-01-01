@@ -900,7 +900,7 @@ admin.get("/customers", async c => {
   );
 });
 
-// Only customers who ticked "offers and news" are listed, with the date they agreed.
+// Only verified customers with an active marketing subscription are exported.
 admin.get("/customers/marketing.csv", async c => {
   const people = await prisma.user.findMany({ where: { marketingOptIn: true, emailVerifiedAt: {not:null} }, orderBy: { marketingOptInAt: "asc" } });
   const links = await Promise.all(people.map(async u => {
@@ -908,7 +908,7 @@ admin.get("/customers/marketing.csv", async c => {
     return `${publicUrl(c)}/account/unsubscribe?token=${saved.marketingUnsubscribeToken}`;
   }));
   const rows = [
-    ["Name", "Email", "Phone", "Company", "Agreed on", "Unsubscribe URL"],
+    ["Name", "Email", "Phone", "Company", "Subscribed on", "Unsubscribe URL"],
     ...people.map((u, i) => [u.name, u.email, u.phone, u.company, u.marketingOptInAt ? caymanStamp(u.marketingOptInAt)!.slice(0, 10) : null, links[i]]),
   ];
   const csv = "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
@@ -971,7 +971,7 @@ async function renderCustomer(c: Context<AppEnv>, customer: User, extra: { profi
               <dt>Email</dt>
               <dd>{customer.emailVerifiedAt ? `Confirmed ${caymanDate(customer.emailVerifiedAt, false)}` : "Not confirmed yet, so they can't book"}</dd>
               <dt>Offers and news</dt>
-              <dd>{customer.marketingOptIn ? `Agreed ${customer.marketingOptInAt ? caymanDate(customer.marketingOptInAt, false) : ""}` : "Not agreed"}</dd>
+              <dd>{customer.marketingOptIn ? `Subscribed ${customer.marketingOptInAt ? caymanDate(customer.marketingOptInAt, false) : ""}` : "Unsubscribed"}</dd>
             </dl>
             <div class="actions-row mt-3">
               {customer.emailVerifiedAt ? null : <p class="muted">The customer must confirm their own email using the verification link. They can resend it from their account.</p>}
@@ -983,7 +983,7 @@ async function renderCustomer(c: Context<AppEnv>, customer: User, extra: { profi
                 </form>
               ) : null}
             </div>
-            <p class="hint">Only customers can agree to marketing, from sign-up or their account page. If one asks you to stop, use the button here.</p>
+            <p class="hint">New customer signups include offers and news. Customers can unsubscribe from their account or a marketing email. If one asks you to stop, use the button here.</p>
           </section>
           <section class="card">
             <h2>Customer account recovery</h2>
